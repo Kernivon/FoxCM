@@ -1,0 +1,1014 @@
+(() => {
+  'use strict';
+
+  const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+  const csrf = csrfMeta ? csrfMeta.content : '';
+  const toastRoot = document.getElementById('toast-root');
+
+  function toast(message, type = 'info', timeout = 3800) {
+    if (!toastRoot) return;
+    const item = document.createElement('div');
+    item.className = `toast toast-${type}`;
+    const text = document.createElement('span');
+    text.textContent = message;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'toast-close';
+    close.setAttribute('aria-label', '关闭提示');
+    close.textContent = '×';
+    close.addEventListener('click', () => item.remove());
+    item.append(text, close);
+    toastRoot.appendChild(item);
+    requestAnimationFrame(() => item.classList.add('is-visible'));
+    if (timeout > 0) {
+      window.setTimeout(() => {
+        item.classList.remove('is-visible');
+        window.setTimeout(() => item.remove(), 260);
+      }, timeout);
+    }
+  }
+
+  async function api(url, options = {}) {
+    const headers = new Headers(options.headers || {});
+    headers.set('Accept', 'application/json');
+    const method = (options.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      headers.set('X-CSRF-Token', csrf);
+    }
+    if (options.body && typeof options.body === 'string' && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    const response = await fetch(url, {
+      credentials: 'same-origin',
+      ...options,
+      method,
+      headers,
+    });
+    const raw = await response.text();
+    let data = null;
+    if (raw) {
+      try {
+        data = JSON.parse(raw);
+      } catch (_) {
+        data = { error: raw.trim().slice(0, 200) || `请求失败（${response.status}）` };
+      }
+    }
+    if (!response.ok) {
+      const error = new Error((data && data.error) || `请求失败（${response.status}）`);
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+    return data || {};
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }[ch]));
+  }
+
+  function formatNumber(value) {
+    const number = Number(value || 0);
+    return Number.isFinite(number) ? number.toLocaleString('zh-CN') : '0';
+  }
+
+  function formatBytes(value) {
+    let bytes = Number(value || 0);
+    if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(Number.isFinite(bytes) ? bytes : 0))} B`;
+    const units = ['KB', 'MB', 'GB', 'TB', 'PB'];
+    let index = -1;
+    do {
+      bytes /= 1024;
+      index += 1;
+    } while (bytes >= 1024 && index < units.length - 1);
+    return `${bytes >= 100 ? bytes.toFixed(0) : bytes.toFixed(1)} ${units[index]}`;
+  }
+
+  function initial(value) {
+    const chars = Array.from(String(value || '?').trim());
+    return (chars[0] || '?').toUpperCase();
+  }
+
+  function setLoading(form, loading) {
+    const button = form.querySelector('[data-submit-button]');
+    form.classList.toggle('is-submitting', loading);
+    if (!button) return;
+    if (loading) {
+      if (!button.dataset.originalLabel) button.dataset.originalLabel = button.textContent.trim();
+      button.textContent = '处理中…';
+      button.classList.add('is-loading');
+    } else {
+      if (button.dataset.originalLabel) button.textContent = button.dataset.originalLabel;
+      button.classList.remove('is-loading');
+    }
+  }
+
+  // Theme -------------------------------------------------------------------
+  try {
+    const root = document.documentElement;
+    const saved = window.localStorage.getItem('foxcm-theme');
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = (theme) => {
+      root.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+      const toggle = document.getElementById('theme-toggle');
+      if (toggle) {
+        toggle.setAttribute('aria-label', theme === 'dark' ? '切换到浅色模式' : '切换到深色模式');
+        toggle.title = theme === 'dark' ? '切换到浅色模式' : '切换到深色模式';
+      }
+    };
+    apply(saved || (media.matches ? 'dark' : 'light'));
+    const themeToggle = document.getElementById('theme-toggle');
+    if (themeToggle) {
+      themeToggle.addEventListener('click', () => {
+        const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        apply(next);
+        try { window.localStorage.setItem('foxcm-theme', next); } catch (_) { /* ignore */ }
+      });
+    }
+    if (media.addEventListener) {
+      media.addEventListener('change', (event) => {
+        let hasSaved = false;
+        try { hasSaved = Boolean(window.localStorage.getItem('foxcm-theme')); } catch (_) { /* ignore */ }
+        if (!hasSaved) apply(event.matches ? 'dark' : 'light');
+      });
+    }
+  } catch (_) { /* ignore theme failures */ }
+
+  // Navigation --------------------------------------------------------------
+  const header = document.getElementById('site-header');
+  const navToggle = document.getElementById('nav-toggle');
+  if (header && navToggle) {
+    navToggle.addEventListener('click', () => {
+      const open = header.classList.toggle('is-open');
+      navToggle.setAttribute('aria-expanded', String(open));
+      navToggle.setAttribute('aria-label', open ? '收起导航' : '展开导航');
+    });
+    header.querySelectorAll('.main-nav a').forEach((link) => {
+      link.addEventListener('click', () => {
+        header.classList.remove('is-open');
+        navToggle.setAttribute('aria-expanded', 'false');
+      });
+    });
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 900) {
+        header.classList.remove('is-open');
+        navToggle.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  document.addEventListener('click', (event) => {
+    document.querySelectorAll('.user-menu[open]').forEach((menu) => {
+      if (!menu.contains(event.target)) menu.removeAttribute('open');
+    });
+  });
+
+  document.addEventListener('click', (event) => {
+    const dismiss = event.target.closest('[data-dismiss]');
+    if (!dismiss) return;
+    const alert = dismiss.closest('.alert');
+    if (alert) alert.remove();
+  });
+
+  document.querySelectorAll('.alert-success, .alert-info').forEach((alert) => {
+    window.setTimeout(() => {
+      alert.classList.add('is-hiding');
+      window.setTimeout(() => alert.remove(), 320);
+    }, 6500);
+  });
+
+  document.querySelectorAll('[data-go-back]').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (window.history.length > 1) window.history.back();
+      else window.location.href = '/';
+    });
+  });
+
+  document.querySelectorAll('[data-toggle-password]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const input = document.querySelector(button.dataset.togglePassword);
+      if (!input) return;
+      const showing = input.type === 'text';
+      input.type = showing ? 'password' : 'text';
+      button.textContent = showing ? '显示' : '隐藏';
+      button.setAttribute('aria-label', showing ? '显示密码' : '隐藏密码');
+    });
+  });
+
+  async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.className = 'clipboard-helper';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    if (!ok) throw new Error('copy failed');
+  }
+
+  document.querySelectorAll('[data-copy]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      try {
+        await copyText(window.location.href);
+        toast('页面链接已复制', 'success');
+      } catch (_) {
+        toast('复制失败，请手动复制地址栏链接', 'error');
+      }
+    });
+  });
+
+  // Forms and uploads -------------------------------------------------------
+  document.addEventListener('submit', (event) => {
+    if (event.defaultPrevented) return;
+    const form = event.target.closest('form[data-submit-lock]');
+    if (!form) return;
+    const oversized = Array.from(form.querySelectorAll('input[type="file"][data-max-size]')).find((input) => {
+      const file = input.files && input.files[0];
+      return file && Number(input.dataset.maxSize) > 0 && file.size > Number(input.dataset.maxSize);
+    });
+    if (oversized) {
+      event.preventDefault();
+      toast(`文件过大，请选择不超过 ${formatBytes(oversized.dataset.maxSize)} 的文件`, 'error');
+      return;
+    }
+    setLoading(form, true);
+    if (form.id === 'upload-form') {
+      const button = form.querySelector('[data-submit-button]');
+      if (button) window.setTimeout(() => { button.disabled = true; }, 0);
+    }
+  });
+
+  document.querySelectorAll('form[data-auto-submit] input[data-auto-submit-input]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (Number(input.dataset.maxSize) > 0 && file.size > Number(input.dataset.maxSize)) {
+        input.value = '';
+        toast(`头像文件过大，请选择不超过 ${formatBytes(input.dataset.maxSize)} 的图片`, 'error');
+        return;
+      }
+      const form = input.closest('form');
+      if (form) {
+        if (typeof form.requestSubmit === 'function') form.requestSubmit();
+        else form.submit();
+      }
+    });
+  });
+
+  document.querySelectorAll('input[type="file"][data-file-name]').forEach((input) => {
+    const nameEl = document.querySelector(input.dataset.fileName);
+    const previewSelector = input.dataset.coverPreview;
+    const previewEl = previewSelector ? document.querySelector(previewSelector) : null;
+    const drop = input.closest('[data-drop]');
+    let previewUrl = '';
+
+    const reset = () => {
+      if (nameEl) nameEl.textContent = '尚未选择文件';
+      if (previewEl) {
+        previewEl.classList.add('is-hidden');
+        previewEl.removeAttribute('src');
+      }
+      if (drop) drop.classList.remove('has-preview');
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        previewUrl = '';
+      }
+    };
+
+    const refresh = () => {
+      const file = input.files && input.files[0];
+      if (!file) {
+        reset();
+        if (nameEl) nameEl.textContent = input.id === 'cover-file' ? '尚未选择封面图片' : (input.id === 'video-file' ? '尚未选择视频文件' : '尚未选择文件');
+        return;
+      }
+      const max = Number(input.dataset.maxSize || 0);
+      if (max > 0 && file.size > max) {
+        input.value = '';
+        reset();
+        toast(`文件过大，请选择不超过 ${formatBytes(max)} 的文件`, 'error');
+        return;
+      }
+      if (nameEl) nameEl.textContent = `${file.name} · ${formatBytes(file.size)}`;
+      if (previewEl) {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = URL.createObjectURL(file);
+        previewEl.src = previewUrl;
+        previewEl.classList.remove('is-hidden');
+        if (drop) drop.classList.add('has-preview');
+      }
+    };
+
+    input.addEventListener('change', refresh);
+    if (drop) {
+      ['dragenter', 'dragover'].forEach((type) => {
+        drop.addEventListener(type, (event) => {
+          event.preventDefault();
+          drop.classList.add('is-dragover');
+        });
+      });
+      ['dragleave', 'drop'].forEach((type) => {
+        drop.addEventListener(type, (event) => {
+          event.preventDefault();
+          drop.classList.remove('is-dragover');
+        });
+      });
+      drop.addEventListener('drop', (event) => {
+        const files = event.dataTransfer && event.dataTransfer.files;
+        if (!files || !files.length) return;
+        try {
+          input.files = files;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        } catch (_) { /* browser doesn't allow assignment; user can click */ }
+      });
+    }
+  });
+
+  document.querySelectorAll('[data-count-target]').forEach((textarea) => {
+    const target = document.querySelector(textarea.dataset.countTarget);
+    if (!target) return;
+    const update = () => { target.textContent = String(Array.from(textarea.value).length); };
+    textarea.addEventListener('input', update);
+    update();
+  });
+
+  // Player page -------------------------------------------------------------
+  const playPage = document.getElementById('play-page');
+  if (playPage) {
+    const videoFile = playPage.dataset.video;
+    const encodedVideo = encodeURIComponent(videoFile);
+    const player = document.getElementById('video-player');
+
+    if (player) {
+      let counted = false;
+      player.addEventListener('play', async () => {
+        if (counted) return;
+        counted = true;
+        try {
+          const data = await api(`/api/videos/${encodedVideo}/play`, { method: 'POST' });
+          if (typeof data.play_count === 'number') {
+            document.querySelectorAll('.js-play-count').forEach((el) => { el.textContent = formatNumber(data.play_count); });
+          }
+        } catch (_) {
+          counted = false;
+        }
+      });
+    }
+
+    const likeButton = document.getElementById('like-button');
+    if (likeButton) {
+      likeButton.addEventListener('click', async () => {
+        if (likeButton.disabled) return;
+        likeButton.disabled = true;
+        try {
+          const data = await api(`/api/videos/${encodedVideo}/like`, { method: 'POST' });
+          const liked = Boolean(data.liked);
+          likeButton.dataset.liked = String(liked);
+          likeButton.setAttribute('aria-pressed', String(liked));
+          likeButton.classList.toggle('is-liked', liked);
+          const label = likeButton.querySelector('.like-label');
+          if (label) label.textContent = liked ? '已喜欢' : '喜欢';
+          const count = document.getElementById('like-count');
+          if (count && typeof data.like_count === 'number') count.textContent = formatNumber(data.like_count);
+          toast(liked ? '已添加到喜欢' : '已取消喜欢', 'success', 2000);
+        } catch (error) {
+          toast(error.message || '操作失败，请稍后再试', 'error');
+        } finally {
+          likeButton.disabled = false;
+        }
+      });
+    }
+
+    const commentForm = document.getElementById('comment-form');
+    if (commentForm) {
+      commentForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const textarea = commentForm.querySelector('textarea[name="comment_text"]');
+        const text = textarea ? textarea.value.trim() : '';
+        if (!text) {
+          toast('请先输入评论内容', 'error');
+          if (textarea) textarea.focus();
+          return;
+        }
+        setLoading(commentForm, true);
+        try {
+          await api(`/api/videos/${encodedVideo}/comments`, {
+            method: 'POST',
+            body: JSON.stringify({ comment_text: text }),
+          });
+          toast('评论已发布', 'success', 1800);
+          window.setTimeout(() => window.location.reload(), 300);
+        } catch (error) {
+          setLoading(commentForm, false);
+          toast(error.message || '评论发布失败', 'error');
+        }
+      });
+    }
+
+    const commentsList = document.getElementById('comments-list');
+    if (commentsList) {
+      commentsList.addEventListener('click', async (event) => {
+        const deleteButton = event.target.closest('.js-delete-comment');
+        if (deleteButton) {
+          if (!window.confirm('确定删除这条评论吗？此操作不可恢复。')) return;
+          deleteButton.disabled = true;
+          try {
+            await api(`/api/videos/${encodedVideo}/comments/${deleteButton.dataset.id}`, { method: 'DELETE' });
+            toast('评论已删除', 'success', 1800);
+            window.setTimeout(() => window.location.reload(), 300);
+          } catch (error) {
+            deleteButton.disabled = false;
+            toast(error.message || '删除失败', 'error');
+          }
+          return;
+        }
+        const like = event.target.closest('.js-like-comment');
+        if (like) {
+          if (like.dataset.busy === 'true') return;
+          like.dataset.busy = 'true';
+          try {
+            const data = await api(`/api/videos/${encodedVideo}/comments/${like.dataset.id}/like`, { method: 'POST' });
+            const liked = Boolean(data.liked);
+            like.dataset.liked = String(liked);
+            like.setAttribute('aria-pressed', String(liked));
+            like.classList.toggle('is-liked', liked);
+            const count = like.querySelector('.comment-like-count');
+            if (count && typeof data.likes === 'number') count.textContent = formatNumber(data.likes);
+          } catch (error) {
+            toast(error.message || '操作失败', 'error');
+          } finally {
+            like.dataset.busy = 'false';
+          }
+        }
+      });
+    }
+  }
+
+  // Admin console -----------------------------------------------------------
+  const adminRoot = document.getElementById('admin-app');
+  if (adminRoot) initAdmin(adminRoot);
+
+  function initAdmin(root) {
+    const tabs = ['overview', 'users', 'videos', 'comments', 'settings'];
+    const state = {
+      tab: 'overview',
+      users: { page: 1, totalPages: 1, q: '' },
+      videos: { page: 1, totalPages: 1, q: '' },
+      comments: { page: 1, totalPages: 1, q: '' },
+      userMap: new Map(),
+      videoMap: new Map(),
+      editFilename: null,
+    };
+
+    const dialog = document.getElementById('video-edit-dialog');
+    const editForm = document.getElementById('video-edit-form');
+    const settingsForm = document.getElementById('settings-form');
+    const davTestResult = document.getElementById('dav-test-result');
+
+    function adminError(error) {
+      toast(error.message || '操作失败', 'error');
+      if (error.status === 401) {
+        window.setTimeout(() => { window.location.href = '/login?next=/admin'; }, 900);
+      } else if (error.status === 403) {
+        window.setTimeout(() => { window.location.href = '/'; }, 1200);
+      }
+    }
+
+    function loadingRow(cols) {
+      return `<tr><td colspan="${cols}"><div class="loading-line"></div><div class="loading-line"></div></td></tr>`;
+    }
+
+    function emptyRow(cols, message) {
+      return `<tr><td colspan="${cols}"><div class="table-empty">${escapeHtml(message)}</div></td></tr>`;
+    }
+
+    function errorRow(cols, message) {
+      return `<tr><td colspan="${cols}"><div class="table-empty table-empty-error">${escapeHtml(message)}</div></td></tr>`;
+    }
+
+    function updatePager(tab, data) {
+      const config = state[tab];
+      config.page = Math.max(1, Number(data.page) || 1);
+      config.totalPages = Math.max(1, Number(data.total_pages) || 1);
+      const info = document.getElementById(`${tab}-page-info`);
+      if (info) info.textContent = `第 ${config.page} / ${config.totalPages} 页`;
+      const pager = root.querySelector(`[data-pager="${tab}"]`);
+      if (pager) {
+        pager.querySelectorAll('[data-admin-page]').forEach((button) => {
+          const dir = Number(button.dataset.dir);
+          const disabled = dir < 0 ? config.page <= 1 : config.page >= config.totalPages;
+          button.disabled = disabled;
+          button.classList.toggle('is-disabled', disabled);
+        });
+      }
+    }
+
+    async function loadOverview() {
+      try {
+        const [overview, recent] = await Promise.all([
+          api('/api/admin/overview'),
+          api('/api/admin/videos?page=1&page_size=5'),
+        ]);
+        const stats = overview.stats || {};
+        root.querySelectorAll('[data-stat]').forEach((el) => {
+          const key = el.dataset.stat;
+          if (key === 'total_storage') el.textContent = formatBytes(stats[key]);
+          else el.textContent = formatNumber(stats[key]);
+        });
+        const storageMode = document.getElementById('overview-storage-mode');
+        if (storageMode) storageMode.textContent = overview.webdav && overview.webdav.enabled ? 'WebDAV 统一存储' : '本地磁盘';
+        const davUrl = document.getElementById('overview-dav-url');
+        if (davUrl) davUrl.textContent = overview.webdav && overview.webdav.url ? overview.webdav.url : '未配置';
+        const davRoot = document.getElementById('overview-dav-root');
+        if (davRoot) davRoot.textContent = overview.webdav && overview.webdav.root ? overview.webdav.root : 'FoxCM';
+
+        const recentList = document.getElementById('overview-recent');
+        if (recentList) {
+          const items = recent.items || [];
+          if (!items.length) {
+            recentList.innerHTML = '<div class="table-empty">还没有上传任何视频</div>';
+          } else {
+            recentList.innerHTML = items.map((video) => `
+              <a class="recent-item" href="/play/${encodeURIComponent(video.video_filename)}">
+                <img class="recent-thumb" src="/media/covers/${encodeURIComponent(video.cover_filename)}" alt="" loading="lazy">
+                <span class="recent-info">
+                  <strong>${escapeHtml(video.title)}</strong>
+                  <span>${escapeHtml(video.uploader)} · ${escapeHtml(video.category || '其他')} · ${formatBytes(video.video_size || 0)}</span>
+                </span>
+                <span class="recent-plays">▶ ${formatNumber(video.play_count)}</span>
+              </a>`).join('');
+          }
+        }
+        if (state.tab === 'settings' && settingsForm && !settingsForm.classList.contains('is-submitting')) {
+          const active = document.activeElement;
+          const editing = active && settingsForm.contains(active);
+          if (!editing) populateSettings(overview);
+        }
+      } catch (error) {
+        adminError(error);
+      }
+    }
+
+    async function loadUsers() {
+      const config = state.users;
+      const body = document.getElementById('users-body');
+      if (body) body.innerHTML = loadingRow(6);
+      try {
+        const data = await api(`/api/admin/users?q=${encodeURIComponent(config.q)}&page=${config.page}&page_size=10`);
+        const items = data.items || [];
+        state.userMap = new Map(items.map((user) => [String(user.id), user]));
+        if (body) {
+          body.innerHTML = items.length ? items.map((user) => `
+            <tr>
+              <td>
+                <div class="table-user">
+                  <span class="avatar avatar-sm avatar-fallback">${escapeHtml(initial(user.username))}</span>
+                  <div><strong>${escapeHtml(user.username)}</strong><span>${escapeHtml(user.email || '未绑定邮箱')}</span></div>
+                </div>
+              </td>
+              <td>${user.is_admin ? '<span class="badge badge-admin">管理员</span>' : '<span class="badge badge-neutral">普通用户</span>'}</td>
+              <td>${formatNumber(user.video_count)}</td>
+              <td>${escapeHtml(user.last_login || '—')}</td>
+              <td>${escapeHtml(user.created_at || '—')}</td>
+              <td class="align-right">
+                <div class="row-actions">
+                  <button type="button" class="btn btn-ghost btn-xs" data-action="toggle-role" data-id="${escapeHtml(user.id)}" data-admin="${user.is_admin ? 'true' : 'false'}">${user.is_admin ? '设为普通用户' : '设为管理员'}</button>
+                  <button type="button" class="btn btn-danger-ghost btn-xs" data-action="delete-user" data-id="${escapeHtml(user.id)}">删除</button>
+                </div>
+              </td>
+            </tr>`).join('') : emptyRow(6, '没有找到匹配的用户');
+        }
+        const total = document.getElementById('users-total');
+        if (total) total.textContent = `共 ${formatNumber(data.total)} 位用户`;
+        updatePager('users', data);
+      } catch (error) {
+        if (body) body.innerHTML = errorRow(6, error.message || '加载失败');
+        adminError(error);
+      }
+    }
+
+    async function loadVideos() {
+      const config = state.videos;
+      const body = document.getElementById('videos-body');
+      if (body) body.innerHTML = loadingRow(6);
+      try {
+        const data = await api(`/api/admin/videos?q=${encodeURIComponent(config.q)}&page=${config.page}&page_size=10`);
+        const items = data.items || [];
+        state.videoMap = new Map(items.map((video) => [video.video_filename, video]));
+        if (body) {
+          body.innerHTML = items.length ? items.map((video) => `
+            <tr>
+              <td>
+                <div class="table-video">
+                  <img class="table-thumb" src="/media/covers/${encodeURIComponent(video.cover_filename)}" alt="" loading="lazy">
+                  <div><strong>${escapeHtml(video.title)}</strong><span>${escapeHtml(video.uploader)} · ${escapeHtml(video.video_filename)}</span></div>
+                </div>
+              </td>
+              <td><span class="badge badge-soft">${escapeHtml(video.category || '其他')}</span></td>
+              <td>
+                <div class="table-metrics">
+                  <span title="播放">▶ ${formatNumber(video.play_count)}</span>
+                  <span title="喜欢">♥ ${formatNumber(video.like_count)}</span>
+                  <span title="评论">💬 ${formatNumber(video.comment_total)}</span>
+                </div>
+              </td>
+              <td>
+                <div class="storage-cell">
+                  <span class="badge ${video.video_storage_type === 'webdav' ? 'badge-cloud' : 'badge-neutral'}">${video.video_storage_type === 'webdav' ? 'WebDAV' : '本地'}</span>
+                  <span>${formatBytes(video.video_size || 0)}</span>
+                </div>
+              </td>
+              <td>${escapeHtml(video.created_at || video.upload_time || '—')}</td>
+              <td class="align-right">
+                <div class="row-actions">
+                  <a class="btn btn-ghost btn-xs" href="/play/${encodeURIComponent(video.video_filename)}" target="_blank" rel="noopener">播放</a>
+                  <button type="button" class="btn btn-ghost btn-xs" data-action="edit-video" data-filename="${escapeHtml(video.video_filename)}">编辑</button>
+                  <button type="button" class="btn btn-danger-ghost btn-xs" data-action="delete-video" data-filename="${escapeHtml(video.video_filename)}">删除</button>
+                </div>
+              </td>
+            </tr>`).join('') : emptyRow(6, '没有找到匹配的视频');
+        }
+        const total = document.getElementById('videos-total');
+        if (total) total.textContent = `共 ${formatNumber(data.total)} 个视频`;
+        updatePager('videos', data);
+      } catch (error) {
+        if (body) body.innerHTML = errorRow(6, error.message || '加载失败');
+        adminError(error);
+      }
+    }
+
+    async function loadComments() {
+      const config = state.comments;
+      const body = document.getElementById('comments-body');
+      if (body) body.innerHTML = loadingRow(6);
+      try {
+        const data = await api(`/api/admin/comments?q=${encodeURIComponent(config.q)}&page=${config.page}&page_size=10`);
+        const items = data.items || [];
+        if (body) {
+          body.innerHTML = items.length ? items.map((row) => {
+            const comment = row.comment || {};
+            return `
+              <tr>
+                <td><p class="table-comment">${escapeHtml(comment.comment_text)}</p></td>
+                <td>${escapeHtml(comment.username)}</td>
+                <td><a class="table-link" href="/play/${encodeURIComponent(row.video_id)}" target="_blank" rel="noopener">${escapeHtml(row.video_title)}</a></td>
+                <td>♥ ${formatNumber(comment.likes)}</td>
+                <td>${escapeHtml(comment.comment_time || '—')}</td>
+                <td class="align-right">
+                  <div class="row-actions">
+                    <button type="button" class="btn btn-danger-ghost btn-xs" data-action="delete-comment" data-id="${escapeHtml(comment.id)}" data-video-id="${escapeHtml(row.video_id)}">删除</button>
+                  </div>
+                </td>
+              </tr>`;
+          }).join('') : emptyRow(6, '没有找到匹配的评论');
+        }
+        const total = document.getElementById('comments-total');
+        if (total) total.textContent = `共 ${formatNumber(data.total)} 条评论`;
+        updatePager('comments', data);
+      } catch (error) {
+        if (body) body.innerHTML = errorRow(6, error.message || '加载失败');
+        adminError(error);
+      }
+    }
+
+    function populateSettings(overview) {
+      if (!settingsForm) return;
+      const title = settingsForm.querySelector('[name="title"]');
+      const enabled = settingsForm.querySelector('[name="enabled"]');
+      const url = settingsForm.querySelector('[name="url"]');
+      const username = settingsForm.querySelector('[name="username"]');
+      const password = settingsForm.querySelector('[name="password"]');
+      const rootDir = settingsForm.querySelector('[name="root"]');
+      const webdav = overview.webdav || {};
+      if (title) title.value = overview.title || '';
+      if (enabled) enabled.checked = Boolean(webdav.enabled);
+      if (url) url.value = webdav.url || '';
+      if (username) username.value = webdav.username || '';
+      if (password) {
+        password.value = '';
+        password.placeholder = webdav.has_password ? '已保存，留空保持不变' : '未设置密码';
+      }
+      if (rootDir) rootDir.value = webdav.root || 'FoxCM';
+      if (davTestResult) {
+        davTestResult.className = 'dav-result';
+        davTestResult.textContent = '';
+      }
+    }
+
+    async function loadSettings() {
+      try {
+        const overview = await api('/api/admin/overview');
+        populateSettings(overview);
+      } catch (error) {
+        adminError(error);
+      }
+    }
+
+    function switchTab(tab) {
+      if (!tabs.includes(tab)) return;
+      state.tab = tab;
+      root.querySelectorAll('[data-admin-tab]').forEach((button) => {
+        const active = button.dataset.adminTab === tab;
+        button.classList.toggle('is-active', active);
+        if (active) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      });
+      root.querySelectorAll('.admin-panel').forEach((panel) => {
+        panel.classList.toggle('is-active', panel.dataset.panel === tab);
+      });
+      try { window.history.replaceState(null, '', `#${tab}`); } catch (_) { /* ignore */ }
+      loadTab(tab);
+    }
+
+    function loadTab(tab) {
+      if (tab === 'overview') loadOverview();
+      else if (tab === 'users') loadUsers();
+      else if (tab === 'videos') loadVideos();
+      else if (tab === 'comments') loadComments();
+      else if (tab === 'settings') loadSettings();
+    }
+
+    root.addEventListener('click', async (event) => {
+      const tabButton = event.target.closest('[data-admin-tab]');
+      if (tabButton) {
+        switchTab(tabButton.dataset.adminTab);
+        return;
+      }
+      const gotoButton = event.target.closest('[data-goto-tab]');
+      if (gotoButton) {
+        switchTab(gotoButton.dataset.gotoTab);
+        return;
+      }
+      const refreshButton = event.target.closest('[data-refresh]');
+      if (refreshButton) {
+        loadOverview();
+        return;
+      }
+      const pageButton = event.target.closest('[data-admin-page]');
+      if (pageButton) {
+        const tab = pageButton.dataset.adminPage;
+        const config = state[tab];
+        if (!config) return;
+        const next = config.page + Number(pageButton.dataset.dir);
+        if (next < 1 || next > config.totalPages) return;
+        config.page = next;
+        loadTab(tab);
+        return;
+      }
+
+      const actionButton = event.target.closest('[data-action]');
+      if (!actionButton) return;
+      const action = actionButton.dataset.action;
+
+      if (action === 'toggle-role') {
+        const user = state.userMap.get(String(actionButton.dataset.id));
+        if (!user) return;
+        const targetAdmin = !user.is_admin;
+        const prompt = targetAdmin
+          ? `确定将 “${user.username}” 设为管理员吗？管理员可以访问后台并管理所有内容。`
+          : `确定移除 “${user.username}” 的管理员权限吗？`;
+        if (!window.confirm(prompt)) return;
+        actionButton.disabled = true;
+        try {
+          await api(`/api/admin/users/${encodeURIComponent(user.id)}/role`, {
+            method: 'POST',
+            body: JSON.stringify({ is_admin: targetAdmin }),
+          });
+          toast('用户角色已更新', 'success');
+          loadUsers();
+        } catch (error) {
+          adminError(error);
+        } finally {
+          actionButton.disabled = false;
+        }
+        return;
+      }
+
+      if (action === 'delete-user') {
+        const user = state.userMap.get(String(actionButton.dataset.id));
+        if (!user) return;
+        const firstPrompt = `确定删除用户 “${user.username}” 吗？其评论与喜欢记录也会被清理，此操作不可恢复。`;
+        if (!window.confirm(firstPrompt)) return;
+        actionButton.disabled = true;
+        let deleteContent = false;
+        try {
+          let result;
+          try {
+            result = await api(`/api/admin/users/${encodeURIComponent(user.id)}`, { method: 'DELETE' });
+          } catch (error) {
+            if (error.status === 409) {
+              const secondPrompt = `该用户仍有 ${formatNumber(user.video_count)} 个视频。是否同时删除其全部视频、封面、评论和喜欢记录？此操作不可恢复。`;
+              if (!window.confirm(secondPrompt)) return;
+              deleteContent = true;
+              result = await api(`/api/admin/users/${encodeURIComponent(user.id)}?delete_content=1`, { method: 'DELETE' });
+            } else {
+              throw error;
+            }
+          }
+          toast(deleteContent ? `用户及其 ${formatNumber(result.deleted_videos)} 个视频已删除` : '用户已删除', 'success');
+          if (result.warnings && result.warnings.length) toast(`媒体清理提示：${result.warnings[0]}`, 'warning', 6000);
+          if (state.users.page > 1) state.users.page -= 1;
+          loadUsers();
+          loadOverview();
+        } catch (error) {
+          adminError(error);
+        } finally {
+          actionButton.disabled = false;
+        }
+        return;
+      }
+
+      if (action === 'edit-video') {
+        const video = state.videoMap.get(actionButton.dataset.filename);
+        if (!video || !dialog || !editForm) return;
+        state.editFilename = video.video_filename;
+        const title = editForm.querySelector('[name="title"]');
+        const category = editForm.querySelector('[name="category"]');
+        const description = editForm.querySelector('[name="description"]');
+        if (title) title.value = video.title || '';
+        if (category) category.value = video.category || '其他';
+        if (description) description.value = video.description || '';
+        dialog.showModal();
+        if (title) title.focus();
+        return;
+      }
+
+      if (action === 'delete-video') {
+        const video = state.videoMap.get(actionButton.dataset.filename);
+        if (!video) return;
+        if (!window.confirm(`确定删除视频 “${video.title}” 吗？视频文件、封面与评论都会被清理，此操作不可恢复。`)) return;
+        actionButton.disabled = true;
+        try {
+          const result = await api(`/api/admin/videos/${encodeURIComponent(video.video_filename)}`, { method: 'DELETE' });
+          toast('视频已删除', 'success');
+          if (result.warnings && result.warnings.length) toast(`媒体清理提示：${result.warnings[0]}`, 'warning', 6000);
+          loadVideos();
+          loadOverview();
+        } catch (error) {
+          adminError(error);
+        } finally {
+          actionButton.disabled = false;
+        }
+        return;
+      }
+
+      if (action === 'delete-comment') {
+        if (!window.confirm('确定删除这条评论吗？此操作不可恢复。')) return;
+        actionButton.disabled = true;
+        try {
+          await api(`/api/admin/videos/${encodeURIComponent(actionButton.dataset.videoId)}/comments/${encodeURIComponent(actionButton.dataset.id)}`, { method: 'DELETE' });
+          toast('评论已删除', 'success');
+          loadComments();
+          loadOverview();
+        } catch (error) {
+          adminError(error);
+        } finally {
+          actionButton.disabled = false;
+        }
+      }
+    });
+
+    root.addEventListener('submit', (event) => {
+      const form = event.target.closest('form[data-admin-search]');
+      if (!form) return;
+      event.preventDefault();
+      const tab = form.dataset.adminSearch;
+      const config = state[tab];
+      if (!config) return;
+      const input = form.querySelector('[name="q"]');
+      config.q = input ? input.value.trim() : '';
+      config.page = 1;
+      loadTab(tab);
+    });
+
+    if (dialog && editForm) {
+      editForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!state.editFilename) return;
+        const title = editForm.querySelector('[name="title"]');
+        const category = editForm.querySelector('[name="category"]');
+        const description = editForm.querySelector('[name="description"]');
+        const button = editForm.querySelector('[data-submit-button]');
+        setLoading(editForm, true);
+        if (button) button.disabled = true;
+        try {
+          await api(`/api/admin/videos/${encodeURIComponent(state.editFilename)}`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              title: title ? title.value.trim() : '',
+              description: description ? description.value.trim() : '',
+              category: category ? category.value : '',
+            }),
+          });
+          dialog.close();
+          toast('视频信息已更新', 'success');
+          loadVideos();
+        } catch (error) {
+          adminError(error);
+        } finally {
+          setLoading(editForm, false);
+          if (button) button.disabled = false;
+        }
+      });
+      dialog.querySelectorAll('[data-close-dialog]').forEach((button) => {
+        button.addEventListener('click', () => dialog.close());
+      });
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+    }
+
+    if (settingsForm) {
+      settingsForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const payload = {
+          title: (settingsForm.querySelector('[name="title"]') || {}).value || '',
+          webdav: {
+            enabled: Boolean((settingsForm.querySelector('[name="enabled"]') || {}).checked),
+            url: ((settingsForm.querySelector('[name="url"]') || {}).value || '').trim(),
+            username: ((settingsForm.querySelector('[name="username"]') || {}).value || '').trim(),
+            password: (settingsForm.querySelector('[name="password"]') || {}).value || '',
+            root: ((settingsForm.querySelector('[name="root"]') || {}).value || '').trim(),
+          },
+        };
+        const title = payload.title.trim();
+        if (!title) {
+          toast('请填写站点名称', 'error');
+          return;
+        }
+        if (payload.webdav.enabled && !payload.webdav.url) {
+          toast('启用 WebDAV 前请先填写 WebDAV 地址', 'error');
+          const input = settingsForm.querySelector('[name="url"]');
+          if (input) input.focus();
+          return;
+        }
+        const button = settingsForm.querySelector('[data-submit-button]');
+        setLoading(settingsForm, true);
+        if (button) button.disabled = true;
+        try {
+          await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) });
+          toast('系统设置已保存', 'success');
+          const overview = await api('/api/admin/overview');
+          populateSettings(overview);
+          loadOverview();
+        } catch (error) {
+          adminError(error);
+        } finally {
+          setLoading(settingsForm, false);
+          if (button) button.disabled = false;
+        }
+      });
+
+      const testButton = document.getElementById('dav-test-btn');
+      if (testButton) {
+        testButton.addEventListener('click', async () => {
+          if (!settingsForm || !davTestResult) return;
+          const url = ((settingsForm.querySelector('[name="url"]') || {}).value || '').trim();
+          if (!url) {
+            toast('请先填写 WebDAV 地址', 'error');
+            const input = settingsForm.querySelector('[name="url"]');
+            if (input) input.focus();
+            return;
+          }
+          const payload = {
+            enabled: Boolean((settingsForm.querySelector('[name="enabled"]') || {}).checked),
+            url,
+            username: ((settingsForm.querySelector('[name="username"]') || {}).value || '').trim(),
+            password: (settingsForm.querySelector('[name="password"]') || {}).value || '',
+            root: ((settingsForm.querySelector('[name="root"]') || {}).value || '').trim(),
+          };
+          testButton.disabled = true;
+          const original = testButton.textContent;
+          testButton.textContent = '测试中…';
+          davTestResult.className = 'dav-result';
+          davTestResult.textContent = '正在连接 WebDAV 并检查 videos / covers 目录…';
+          try {
+            const data = await api('/api/admin/webdav/test', { method: 'POST', body: JSON.stringify(payload) });
+            davTestResult.className = 'dav-result is-success';
+            davTestResult.textContent = `✓ ${data.message || '连接成功'}`;
+            toast('WebDAV 连接测试通过', 'success');
+          } catch (error) {
+            davTestResult.className = 'dav-result is-error';
+            davTestResult.textContent = `✕ ${error.message || '连接测试失败'}`;
+          } finally {
+            testButton.disabled = false;
+            testButton.textContent = original;
+          }
+        });
+      }
+    }
+
+    const initialTab = tabs.includes(window.location.hash.replace('#', '')) ? window.location.hash.replace('#', '') : 'overview';
+    switchTab(initialTab);
+  }
+})();

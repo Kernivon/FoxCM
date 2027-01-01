@@ -1,47 +1,110 @@
-{{template "base" .}}
-
 {{define "content"}}
-<div style="max-width: 600px; margin: 0 auto;">
-    <div class="card">
-        <h2 style="text-align: center; margin-bottom: 2rem;">上传视频</h2>
-        
-        <form method="POST" action="/upload" enctype="multipart/form-data">
-            <div class="form-group">
-                <label class="form-label">视频标题</label>
-                <input type="text" name="title" class="form-control" required>
-            </div>
-            
-            <div class="form-group">
-                <label class="form-label">视频描述</label>
-                <textarea name="description" class="form-control" rows="3"></textarea>
-            </div>
-            
-            <div class="form-group">
-                <label class="form-label">分类</label>
-                <select name="category" class="form-control">
-                    <option value="生活">生活</option>
-                    <option value="科技">科技</option>
-                    <option value="娱乐">娱乐</option>
-                    <option value="教育">教育</option>
-                    <option value="音乐">音乐</option>
-                    <option value="其他">其他</option>
-                </select>
-            </div>
-            
-            <div class="form-group">
-                <label class="form-label">视频文件 (最大500MB)</label>
-                <input type="file" name="video" class="form-control" accept="video/*" required>
-                <small style="color: #666;">支持格式: mp4, avi, mov, mkv, webm</small>
-            </div>
-            
-            <div class="form-group">
-                <label class="form-label">封面图片 (最大10MB)</label>
-                <input type="file" name="cover" class="form-control" accept="image/*" required>
-                <small style="color: #666;">支持格式: jpg, png, gif, webp</small>
-            </div>
-            
-            <button type="submit" class="btn" style="width: 100%;">上传</button>
-        </form>
+<section class="page-section container">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">CREATOR STUDIO</span>
+      <h1>上传新视频</h1>
+      <p>填写作品信息，选择视频与封面，剩下的交给 {{.SiteTitle}}。</p>
     </div>
-</div>
+    <a href="/" class="btn btn-ghost">返回首页</a>
+  </div>
+
+  <div class="upload-layout">
+    <form id="upload-form" class="card upload-form" action="/upload" method="post" enctype="multipart/form-data" data-submit-lock>
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      {{if .Error}}<div class="alert alert-error" role="alert"><span>{{.Error}}</span></div>{{end}}
+
+      <div class="form-group">
+        <label class="form-label" for="title">视频标题 <span class="required">*</span></label>
+        <input class="form-control form-control-lg" id="title" name="title" type="text" value="{{.FormTitle}}" maxlength="100" placeholder="给视频起一个吸引人的名字" required>
+        <span class="form-hint">最多 100 个字符</span>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="category">分类</label>
+          <select class="form-control" id="category" name="category">
+            {{range .Categories}}
+              <option value="{{.}}" {{if eq . $.FormCategory}}selected{{end}}>{{.}}</option>
+            {{end}}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">存储位置</label>
+          <div class="storage-badge" title="由管理员在后台统一配置">
+            <span class="storage-dot{{if .WebDAVEnabled}} is-cloud{{end}}"></span>
+            {{.StorageLabel}}
+          </div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="description">视频描述</label>
+        <textarea class="form-control" id="description" name="description" rows="4" maxlength="5000" placeholder="介绍一下这个视频的内容、拍摄灵感或背景故事…">{{.FormDescription}}</textarea>
+        <span class="form-hint">最多 5000 个字符</span>
+      </div>
+
+      <div class="file-grid">
+        <div class="form-group">
+          <label class="form-label" for="video-file">视频文件 <span class="required">*</span></label>
+          <label class="file-drop" for="video-file" data-drop>
+            <input class="sr-only" id="video-file" name="video" type="file" accept="video/mp4,video/webm,video/quicktime,video/x-msvideo,video/x-matroska,.mp4,.webm,.mov,.avi,.mkv" data-file-name="#video-file-name" data-max-size="{{MaxVideoBytes}}" required>
+            <span class="file-drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h3l2 2.5h6A2.5 2.5 0 0 1 20 11v5.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 10.5v6m0 0-2.3-2.3M12 16.5l2.3-2.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <strong>点击选择或拖入视频</strong>
+            <span class="file-drop-hint">MP4 / WebM / MOV / AVI / MKV · 最大 500 MB</span>
+          </label>
+          <p class="file-name" id="video-file-name">尚未选择视频文件</p>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="cover-file">封面图片 <span class="required">*</span></label>
+          <label class="file-drop file-drop-cover" for="cover-file" data-drop>
+            <input class="sr-only" id="cover-file" name="cover" type="file" accept="image/jpeg,image/png,image/gif,image/webp,.jpg,.jpeg,.png,.gif,.webp" data-file-name="#cover-file-name" data-cover-preview="#cover-preview" data-max-size="{{MaxCoverBytes}}" required>
+            <img id="cover-preview" class="cover-preview is-hidden" alt="封面预览">
+            <span class="file-drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="5" width="17" height="14" rx="3" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path d="m4.5 17 4.7-4.3 3.1 2.7 2.6-2.2 4.6 4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <strong>点击选择或拖入封面</strong>
+            <span class="file-drop-hint">JPG / PNG / GIF / WebP · 最大 10 MB</span>
+          </label>
+          <p class="file-name" id="cover-file-name">尚未选择封面图片</p>
+        </div>
+      </div>
+
+      <div class="upload-actions">
+        <button type="submit" class="btn btn-primary btn-lg btn-full" data-submit-button>发布视频</button>
+        <p class="form-hint">提交后请保持页面打开，上传完成会自动跳转到播放页。</p>
+      </div>
+    </form>
+
+    <aside class="upload-side">
+      <div class="card tip-card">
+        <span class="eyebrow">TIPS</span>
+        <h3>让作品更出彩</h3>
+        <ul class="tip-list">
+          <li><span>01</span><div><strong>选择合适的封面</strong><p>清晰、有重点的横版封面更容易吸引点击。</p></div></li>
+          <li><span>02</span><div><strong>标题简洁有力</strong><p>用一句话概括视频的核心亮点。</p></div></li>
+          <li><span>03</span><div><strong>填写分类与简介</strong><p>帮助观众和搜索更快找到你的作品。</p></div></li>
+        </ul>
+      </div>
+      <div class="card storage-info-card">
+        <div class="storage-info-head">
+          <span class="storage-dot{{if .WebDAVEnabled}} is-cloud{{end}}"></span>
+          <strong>{{if .WebDAVEnabled}}WebDAV 统一存储{{else}}本地存储{{end}}</strong>
+        </div>
+        {{if .WebDAVEnabled}}
+          <p>视频与封面会成对写入管理员配置的 WebDAV 目录：<code>videos/</code> 与 <code>covers/</code>，播放时由本站安全代理，无需暴露存储凭据。</p>
+        {{else}}
+          <p>当前使用服务器本地磁盘保存视频与封面，由管理员在后台按需切换为 WebDAV 统一存储。</p>
+        {{end}}
+        <div class="format-row">
+          <span>视频 ≤ 500 MB</span>
+          <span>封面 ≤ 10 MB</span>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
 {{end}}

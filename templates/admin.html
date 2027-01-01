@@ -1,116 +1,268 @@
-{{template "base" .}}
-
 {{define "content"}}
-<div class="card">
-    <h1>管理面板</h1>
-</div>
+<section class="page-section container admin-page" id="admin-app">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">ADMIN CONSOLE</span>
+      <h1>管理后台</h1>
+      <p>集中管理用户、视频、评论与存储配置，掌握站点运行状况。</p>
+    </div>
+    <a href="/" class="btn btn-ghost">返回站点</a>
+  </div>
 
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
-    <div class="card">
-        <h3 style="color: #667eea;">用户统计</h3>
-        <p style="font-size: 2.5rem; font-weight: bold; margin: 1rem 0;">{{.stats.total_users}}</p>
-        <p>注册用户</p>
-    </div>
-    
-    <div class="card">
-        <h3 style="color: #28a745;">视频统计</h3>
-        <p style="font-size: 2.5rem; font-weight: bold; margin: 1rem 0;">{{.stats.total_videos}}</p>
-        <p>总视频数</p>
-    </div>
-    
-    <div class="card">
-        <h3 style="color: #ffc107;">评论统计</h3>
-        <p style="font-size: 2.5rem; font-weight: bold; margin: 1rem 0;">{{.stats.total_comments}}</p>
-        <p>总评论数</p>
-    </div>
-    
-    <div class="card">
-        <h3 style="color: #dc3545;">今日上传</h3>
-        <p style="font-size: 2.5rem; font-weight: bold; margin: 1rem 0;">{{.stats.today_uploads}}</p>
-        <p>今日新视频</p>
-    </div>
-</div>
+  <div class="admin-layout">
+    <nav class="admin-nav" aria-label="后台导航">
+      <button type="button" class="admin-nav-item is-active" data-admin-tab="overview">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8" stroke="currentColor" stroke-width="1.7"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" stroke="currentColor" stroke-width="1.7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" stroke="currentColor" stroke-width="1.7"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" stroke="currentColor" stroke-width="1.7"/></svg>
+        <span>数据总览</span>
+      </button>
+      <button type="button" class="admin-nav-item" data-admin-tab="users">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8" r="3.5" stroke="currentColor" stroke-width="1.7"/><path d="M2.8 19.5c.6-3.2 3-5 6.2-5s5.6 1.8 6.2 5M16 5.2a3.2 3.2 0 0 1 0 6.1M17.5 14.7c2 .5 3.3 2 3.7 4.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span>用户管理</span>
+      </button>
+      <button type="button" class="admin-nav-item" data-admin-tab="videos">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M10 9.2v5.6l4.8-2.8L10 9.2Z" fill="currentColor"/></svg>
+        <span>视频管理</span>
+      </button>
+      <button type="button" class="admin-nav-item" data-admin-tab="comments">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 3.5V16A2.5 2.5 0 0 1 4 13.5v-7Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        <span>评论管理</span>
+      </button>
+      <button type="button" class="admin-nav-item" data-admin-tab="settings">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span>系统设置</span>
+      </button>
+    </nav>
 
-<div class="card">
-    <h2>系统设置</h2>
-    <form method="POST" action="/admin/action" style="max-width: 500px;">
-        <input type="hidden" name="action" value="update_system">
-        <div class="form-group">
-            <label class="form-label">网站标题</label>
-            <input type="text" name="title" value="{{.title}}" class="form-control">
+    <div class="admin-content">
+      <!-- Overview -->
+      <section class="admin-panel is-active" data-panel="overview">
+        <div class="panel-heading">
+          <div><h2>数据总览</h2><p>站点内容与互动的实时汇总</p></div>
+          <button type="button" class="btn btn-ghost btn-sm" data-refresh="overview">刷新数据</button>
         </div>
-        <button type="submit" class="btn">保存设置</button>
+        <div class="stat-grid">
+          <div class="stat-card">
+            <span class="stat-icon stat-icon-coral">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M10 9.2v5.6l4.8-2.8L10 9.2Z" fill="currentColor"/></svg>
+            </span>
+            <div><span class="stat-label">视频总数</span><strong class="stat-value" data-stat="total_videos">—</strong><span class="stat-sub">今日新增 <span data-stat="today_uploads">0</span></span></div>
+          </div>
+          <div class="stat-card">
+            <span class="stat-icon stat-icon-violet">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 5.5v13l11-6.5L7 5.5Z" fill="currentColor"/></svg>
+            </span>
+            <div><span class="stat-label">累计播放</span><strong class="stat-value" data-stat="total_plays">—</strong><span class="stat-sub">全部作品播放次数</span></div>
+          </div>
+          <div class="stat-card">
+            <span class="stat-icon stat-icon-blue">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8" r="3.5" stroke="currentColor" stroke-width="1.7"/><path d="M2.8 19.5c.6-3.2 3-5 6.2-5s5.6 1.8 6.2 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </span>
+            <div><span class="stat-label">注册用户</span><strong class="stat-value" data-stat="total_users">—</strong><span class="stat-sub">通过 Cdifit 登录</span></div>
+          </div>
+          <div class="stat-card">
+            <span class="stat-icon stat-icon-green">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 3.5V16A2.5 2.5 0 0 1 4 13.5v-7Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+            </span>
+            <div><span class="stat-label">评论总数</span><strong class="stat-value" data-stat="total_comments">—</strong><span class="stat-sub">累计获得 <span data-stat="total_likes">0</span> 次喜欢</span></div>
+          </div>
+          <div class="stat-card stat-card-wide">
+            <span class="stat-icon stat-icon-amber">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><ellipse cx="12" cy="6" rx="7.5" ry="3" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6" stroke="currentColor" stroke-width="1.7"/></svg>
+            </span>
+            <div><span class="stat-label">媒体存储总量</span><strong class="stat-value" data-stat="total_storage">—</strong><span class="stat-sub">视频与封面文件合计</span></div>
+          </div>
+        </div>
+
+        <div class="admin-two-col">
+          <div class="card admin-card">
+            <div class="admin-card-head"><h3>最近上传</h3><button type="button" class="link-btn" data-goto-tab="videos">查看全部 →</button></div>
+            <div id="overview-recent" class="recent-list">
+              <div class="loading-line"></div><div class="loading-line"></div><div class="loading-line"></div>
+            </div>
+          </div>
+          <div class="card admin-card">
+            <div class="admin-card-head"><h3>存储与登录</h3></div>
+            <dl id="overview-system" class="info-list admin-info-list">
+              <div><dt>登录方式</dt><dd>Cdifit 统一认证</dd></div>
+              <div><dt>媒体存储</dt><dd id="overview-storage-mode">—</dd></div>
+              <div><dt>WebDAV 地址</dt><dd id="overview-dav-url">—</dd></div>
+              <div><dt>存储目录</dt><dd id="overview-dav-root">—</dd></div>
+            </dl>
+            <button type="button" class="btn btn-secondary btn-sm btn-full" data-goto-tab="settings">检查 WebDAV 设置</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Users -->
+      <section class="admin-panel" data-panel="users">
+        <div class="panel-heading">
+          <div><h2>用户管理</h2><p>管理角色权限与账号数据，至少保留一名管理员</p></div>
+        </div>
+        <div class="panel-toolbar">
+          <form class="inline-search" data-admin-search="users" role="search">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <input class="form-control" type="search" name="q" maxlength="100" placeholder="搜索用户名或邮箱…" aria-label="搜索用户">
+            <button type="submit" class="btn btn-secondary btn-sm">搜索</button>
+          </form>
+          <span class="toolbar-count" id="users-total">—</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>用户</th><th>角色</th><th>视频</th><th>最近登录</th><th>注册时间</th><th class="align-right">操作</th></tr></thead>
+            <tbody id="users-body"><tr><td colspan="6"><div class="loading-line"></div></td></tr></tbody>
+          </table>
+        </div>
+        <div class="pager pager-sm" data-pager="users">
+          <button type="button" class="btn btn-ghost btn-sm" data-admin-page="users" data-dir="-1">← 上一页</button>
+          <span class="pager-info" id="users-page-info">第 1 页</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-admin-page="users" data-dir="1">下一页 →</button>
+        </div>
+      </section>
+
+      <!-- Videos -->
+      <section class="admin-panel" data-panel="videos">
+        <div class="panel-heading">
+          <div><h2>视频管理</h2><p>编辑标题、简介与分类，或删除作品及其媒体文件</p></div>
+        </div>
+        <div class="panel-toolbar">
+          <form class="inline-search" data-admin-search="videos" role="search">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <input class="form-control" type="search" name="q" maxlength="100" placeholder="搜索标题、上传者或文件名…" aria-label="搜索视频">
+            <button type="submit" class="btn btn-secondary btn-sm">搜索</button>
+          </form>
+          <span class="toolbar-count" id="videos-total">—</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>作品</th><th>分类</th><th>数据</th><th>存储</th><th>上传时间</th><th class="align-right">操作</th></tr></thead>
+            <tbody id="videos-body"><tr><td colspan="6"><div class="loading-line"></div></td></tr></tbody>
+          </table>
+        </div>
+        <div class="pager pager-sm" data-pager="videos">
+          <button type="button" class="btn btn-ghost btn-sm" data-admin-page="videos" data-dir="-1">← 上一页</button>
+          <span class="pager-info" id="videos-page-info">第 1 页</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-admin-page="videos" data-dir="1">下一页 →</button>
+        </div>
+      </section>
+
+      <!-- Comments -->
+      <section class="admin-panel" data-panel="comments">
+        <div class="panel-heading">
+          <div><h2>评论管理</h2><p>按关键词检索并清理不当或重复的评论</p></div>
+        </div>
+        <div class="panel-toolbar">
+          <form class="inline-search" data-admin-search="comments" role="search">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <input class="form-control" type="search" name="q" maxlength="100" placeholder="搜索评论内容、用户或视频标题…" aria-label="搜索评论">
+            <button type="submit" class="btn btn-secondary btn-sm">搜索</button>
+          </form>
+          <span class="toolbar-count" id="comments-total">—</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>评论内容</th><th>用户</th><th>所属视频</th><th>喜欢</th><th>时间</th><th class="align-right">操作</th></tr></thead>
+            <tbody id="comments-body"><tr><td colspan="6"><div class="loading-line"></div></td></tr></tbody>
+          </table>
+        </div>
+        <div class="pager pager-sm" data-pager="comments">
+          <button type="button" class="btn btn-ghost btn-sm" data-admin-page="comments" data-dir="-1">← 上一页</button>
+          <span class="pager-info" id="comments-page-info">第 1 页</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-admin-page="comments" data-dir="1">下一页 →</button>
+        </div>
+      </section>
+
+      <!-- Settings -->
+      <section class="admin-panel" data-panel="settings">
+        <div class="panel-heading">
+          <div><h2>系统设置</h2><p>站点名称与 WebDAV 统一存储配置</p></div>
+        </div>
+        <form id="settings-form" class="card settings-form" data-submit-lock>
+          <div class="settings-section">
+            <div class="settings-section-head"><h3>基础信息</h3><p>展示在页面标题与导航中的站点名称</p></div>
+            <div class="form-group">
+              <label class="form-label" for="setting-title">站点名称</label>
+              <input class="form-control" id="setting-title" name="title" type="text" maxlength="50" required placeholder="例如：FoxCM">
+              <span class="form-hint">最多 50 个字符，保存后全站立即生效</span>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div class="settings-section-head"><h3>WebDAV 统一存储</h3><p>开启后，视频与封面会成对写入同一 WebDAV 根目录下的 <code>videos/</code> 与 <code>covers/</code></p></div>
+            <label class="switch-row" for="setting-dav-enabled">
+              <span class="switch-copy"><strong>启用 WebDAV 存储</strong><small>关闭后新上传的文件保存到服务器本地磁盘；已上传到 WebDAV 的视频仍可正常播放与删除</small></span>
+              <span class="switch"><input id="setting-dav-enabled" type="checkbox" name="enabled"><span class="switch-track"></span></span>
+            </label>
+            <div class="dav-fields" id="dav-fields">
+              <div class="form-group">
+                <label class="form-label" for="setting-dav-url">WebDAV 地址</label>
+                <input class="form-control" id="setting-dav-url" name="url" type="url" placeholder="https://dav.example.com/webdav/" autocomplete="off">
+                <span class="form-hint">完整的 http(s) 地址，支持常见 WebDAV 服务（如 Nextcloud、坚果云等）</span>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="setting-dav-user">用户名</label>
+                  <input class="form-control" id="setting-dav-user" name="username" type="text" maxlength="200" placeholder="WebDAV 登录用户名" autocomplete="off">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="setting-dav-pass">密码 / 应用密码</label>
+                  <input class="form-control" id="setting-dav-pass" name="password" type="password" maxlength="500" placeholder="留空保持不变" autocomplete="new-password">
+                  <span class="form-hint">出于安全考虑不回显已保存的密码</span>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="setting-dav-root">存储根目录</label>
+                <input class="form-control" id="setting-dav-root" name="root" type="text" maxlength="100" placeholder="FoxCM">
+                <span class="form-hint">相对于 WebDAV 地址；留空使用 FoxCM。目录不存在时会自动创建，请勿包含 ..</span>
+              </div>
+            </div>
+            <div class="dav-test-row">
+              <button type="button" class="btn btn-secondary" id="dav-test-btn">测试 WebDAV 连接</button>
+              <span class="dav-test-tip">测试将检查地址、凭据并确认 videos / covers 目录可用</span>
+            </div>
+            <div id="dav-test-result" class="dav-result" role="status"></div>
+          </div>
+
+          <div class="settings-actions">
+            <button type="submit" class="btn btn-primary btn-lg" data-submit-button>保存设置</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <dialog id="video-edit-dialog" class="modal">
+    <form id="video-edit-form" class="modal-card" method="dialog">
+      <div class="modal-head">
+        <div><span class="eyebrow">EDIT VIDEO</span><h2>编辑视频信息</h2></div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label" for="edit-title">标题</label>
+          <input class="form-control" id="edit-title" name="title" type="text" maxlength="100" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edit-category">分类</label>
+          <select class="form-control" id="edit-category" name="category">
+            <option value="生活">生活</option>
+            <option value="科技">科技</option>
+            <option value="娱乐">娱乐</option>
+            <option value="教育">教育</option>
+            <option value="音乐">音乐</option>
+            <option value="其他">其他</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edit-description">视频描述</label>
+          <textarea class="form-control" id="edit-description" name="description" rows="4" maxlength="5000"></textarea>
+        </div>
+        <p class="form-hint">这里只修改展示信息，不会移动或重写 WebDAV 中的媒体文件。</p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close-dialog>取消</button>
+        <button type="submit" class="btn btn-primary" data-submit-button>保存修改</button>
+      </div>
     </form>
-</div>
-
-<div class="card">
-    <h2>用户管理</h2>
-    <div style="overflow-x: auto;">
-        <table style="width: 100%; border-collapse: collapse;">
-            <thead>
-                <tr style="background: #f8f9fa;">
-                    <th style="padding: 1rem; text-align: left; border-bottom: 2px solid #dee2e6;">ID</th>
-                    <th style="padding: 1rem; text-align: left; border-bottom: 2px solid #dee2e6;">用户名</th>
-                    <th style="padding: 1rem; text-align: left; border-bottom: 2px solid #dee2e6;">注册时间</th>
-                    <th style="padding: 1rem; text-align: left; border-bottom: 2px solid #dee2e6;">最后登录</th>
-                    <th style="padding: 1rem; text-align: left; border-bottom: 2px solid #dee2e6;">操作</th>
-                </tr>
-            </thead>
-            <tbody>
-                {{range .users}}
-                <tr style="border-bottom: 1px solid #dee2e6;">
-                    <td style="padding: 1rem;">{{.ID}}</td>
-                    <td style="padding: 1rem;">{{.Username}}{{if .IsAdmin}} <span style="background: #dc3545; color: white; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem;">管理员</span>{{end}}</td>
-                    <td style="padding: 1rem;">{{formatTime .CreatedAt}}</td>
-                    <td style="padding: 1rem;">{{formatTime .LastLogin}}</td>
-                    <td style="padding: 1rem;">
-                        {{if not .IsAdmin}}
-                        <form method="POST" action="/admin/action" style="display: inline;">
-                            <input type="hidden" name="action" value="delete_user">
-                            <input type="hidden" name="user_id" value="{{.ID}}">
-                            <button type="submit" class="btn btn-danger" onclick="return confirm('确定删除用户 {{.Username}} 吗？')">删除</button>
-                        </form>
-                        {{end}}
-                    </td>
-                </tr>
-                {{end}}
-            </tbody>
-        </table>
-    </div>
-</div>
-
-<div class="card">
-    <h2>视频管理</h2>
-    <div style="overflow-x: auto;">
-        <table style="width: 100%; border-collapse: collapse;">
-            <thead>
-                <tr style="background: #f8f9fa;">
-                    <th style="padding: 1rem; text-align: left; border-bottom: 2px solid #dee2e6;">标题</th>
-                    <th style="padding: 1rem; text-align: left; border-bottom: 2px solid #dee2e6;">上传者</th>
-                    <th style="padding: 1rem; text-align: left; border-bottom: 2px solid #dee2e6;">播放</th>
-                    <th style="padding: 1rem; text-align: left; border-bottom: 2px solid #dee2e6;">点赞</th>
-                    <th style="padding: 1rem; text-align: left; border-bottom: 2px solid #dee2e6;">操作</th>
-                </tr>
-            </thead>
-            <tbody>
-                {{range .videos}}
-                <tr style="border-bottom: 1px solid #dee2e6;">
-                    <td style="padding: 1rem;">{{.Title}}</td>
-                    <td style="padding: 1rem;">{{.Uploader}}</td>
-                    <td style="padding: 1rem;">{{.PlayCount}}</td>
-                    <td style="padding: 1rem;">{{.LikeCount}}</td>
-                    <td style="padding: 1rem;">
-                        <a href="/play/{{.VideoFilename}}" class="btn" style="margin-right: 0.5rem;">查看</a>
-                        <form method="POST" action="/admin/action" style="display: inline;">
-                            <input type="hidden" name="action" value="delete_video">
-                            <input type="hidden" name="video_filename" value="{{.VideoFilename}}">
-                            <button type="submit" class="btn btn-danger" onclick="return confirm('确定删除视频 {{.Title}} 吗？')">删除</button>
-                        </form>
-                    </td>
-                </tr>
-                {{end}}
-            </tbody>
-        </table>
-    </div>
-</div>
+  </dialog>
+</section>
 {{end}}

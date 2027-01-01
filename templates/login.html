@@ -1,27 +1,81 @@
-{{template "base" .}}
-
 {{define "content"}}
-<div style="max-width: 400px; margin: 0 auto;">
-    <div class="card">
-        <h2 style="text-align: center; margin-bottom: 2rem;">用户登录</h2>
-        
-        <form method="POST" action="/login">
-            <div class="form-group">
-                <label class="form-label">用户名</label>
-                <input type="text" name="username" class="form-control" required>
-            </div>
-            
-            <div class="form-group">
-                <label class="form-label">密码</label>
-                <input type="password" name="password" class="form-control" required>
-            </div>
-            
-            <button type="submit" class="btn" style="width: 100%;">登录</button>
-        </form>
-        
-        <div style="text-align: center; margin-top: 1rem;">
-            <a href="/register">还没有账号？立即注册</a>
+<section class="auth-page container">
+  <div class="auth-visual">
+    <span class="eyebrow">FoxCM × Cdifit</span>
+    <h1>用一个 Cdifit 账号，<br>开启你的<span class="text-gradient">视频空间</span>。</h1>
+    <p>无需在本地保存密码。FoxCM 将身份验证交给 Cdifit，把精力留给真正重要的内容。</p>
+    <ul class="auth-points">
+      <li>
+        <span class="point-check" aria-hidden="true">✓</span>
+        <div><strong>统一的身份认证</strong><span>支持邮箱密码与两步验证，也可接入 OAuth 授权登录</span></div>
+      </li>
+      <li>
+        <span class="point-check" aria-hidden="true">✓</span>
+        <div><strong>更安全的会话</strong><span>令牌仅保存在服务端内存，浏览器只持有受保护的会话标识</span></div>
+      </li>
+      <li>
+        <span class="point-check" aria-hidden="true">✓</span>
+        <div><strong>专注创作与分享</strong><span>视频与封面统一托管在你的 WebDAV 空间</span></div>
+      </li>
+    </ul>
+    <div class="auth-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
+  </div>
+
+  <div class="auth-card card">
+    {{if .TwoFactor}}
+      <div class="auth-card-head">
+        <span class="auth-icon" aria-hidden="true">🔐</span>
+        <h2>两步验证</h2>
+        <p>请输入 Cdifit 身份验证器中的动态验证码，或可用的恢复码。</p>
+      </div>
+      {{if .Error}}<div class="alert alert-error" role="alert"><span>{{.Error}}</span></div>{{end}}
+      <form action="/login/2fa" method="post" class="stack-form" data-submit-lock>
+        <input type="hidden" name="_csrf" value="{{.CSRF}}">
+        <input type="hidden" name="next" value="{{.Next}}">
+        <div class="form-group">
+          <label class="form-label" for="code">验证码</label>
+          <input class="form-control form-control-lg code-input" id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位数字验证码" maxlength="32" required autofocus>
         </div>
-    </div>
-</div>
+        <button type="submit" class="btn btn-primary btn-lg btn-full" data-submit-button>验证并登录</button>
+      </form>
+      <p class="auth-foot"><a href="/login">← 返回使用其他方式登录</a></p>
+    {{else}}
+      <div class="auth-card-head">
+        <span class="auth-icon" aria-hidden="true">👋</span>
+        <h2>欢迎回来</h2>
+        <p>使用你的 Cdifit 账号登录 {{.SiteTitle}}</p>
+      </div>
+      {{if .Error}}<div class="alert alert-error" role="alert"><span>{{.Error}}</span></div>{{end}}
+      <form action="/login" method="post" class="stack-form" data-submit-lock>
+        <input type="hidden" name="_csrf" value="{{.CSRF}}">
+        <input type="hidden" name="next" value="{{.Next}}">
+        <div class="form-group">
+          <label class="form-label" for="email">邮箱</label>
+          <div class="input-icon">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="m4 7 8 6 8-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <input class="form-control" id="email" name="email" type="email" value="{{.Email}}" autocomplete="username" placeholder="name@example.com" maxlength="254" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="password">密码</label>
+          <div class="input-icon">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4.5" y="10" width="15" height="10" rx="2.5" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <input class="form-control" id="password" name="password" type="password" autocomplete="current-password" placeholder="输入 Cdifit 账号密码" maxlength="512" required>
+            <button type="button" class="password-toggle" data-toggle-password="#password" aria-label="显示或隐藏密码">显示</button>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg btn-full" data-submit-button>登录</button>
+      </form>
+      {{if .OAuthEnabled}}
+        <div class="divider"><span>或</span></div>
+        <a class="btn btn-secondary btn-lg btn-full" href="/auth/oauth/start?next={{urlquery .Next}}">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.4 3.1 8.3 7.5 9.5 4.4-1.2 7.5-5.1 7.5-9.5V6L12 3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 12 2.2 2.2L15.2 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          使用 Cdifit 授权登录
+        </a>
+      {{end}}
+      <p class="auth-foot">还没有 Cdifit 账号？<a href="https://www.cdifit.cn" target="_blank" rel="noopener noreferrer">前往 Cdifit 注册 →</a></p>
+    {{end}}
+    <p class="auth-privacy">FoxCM 不会保存你的 Cdifit 密码。登录即表示你同意将账号用于本站身份识别。</p>
+  </div>
+</section>
 {{end}}

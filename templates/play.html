@@ -1,101 +1,138 @@
-{{template "base" .}}
-
 {{define "content"}}
-<div class="card">
-    <h1>{{.video.Title}}</h1>
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-        <div style="display: flex; align-items: center; gap: 1rem;">
-            <span style="color: #666;">👁️ {{formatNumber .video.PlayCount}}</span>
-            <span style="color: #666;">❤️ {{formatNumber .video.LikeCount}}</span>
-            <span style="color: #666;">💬 {{formatNumber .video.CommentCount}}</span>
-            <span style="color: #666;">📅 {{formatTime .video.CreatedAt}}</span>
-        </div>
-        <form method="POST" action="/like_video" style="display: inline;">
-            <input type="hidden" name="video_filename" value="{{.video.VideoFilename}}">
-            <button type="submit" class="btn">点赞视频</button>
-        </form>
-    </div>
-    
-    <div style="margin-bottom: 2rem;">
-        <video controls style="width: 100%; max-height: 500px; border-radius: 8px;">
-            <source src="/stream/{{.video.VideoFilename}}" type="video/mp4">
-            您的浏览器不支持视频播放
+<section class="page-section container play-page" id="play-page" data-video="{{.Video.VideoFilename}}">
+  <div class="play-grid">
+    <div class="play-main">
+      <div class="player-shell">
+        <video id="video-player" controls preload="metadata" poster="{{.Video.CoverURLPath}}" playsinline>
+          <source src="{{.Video.MediaURL}}">
+          当前浏览器不支持 HTML5 视频播放，请更换浏览器或下载视频观看。
         </video>
-    </div>
-    
-    <p style="margin-bottom: 1.5rem;">{{.video.Description}}</p>
-    
-    <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 2rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
-        <div style="width: 50px; height: 50px; border-radius: 50%; overflow: hidden;">
-            {{if .uploader.AvatarFile}}
-                <img src="/static/uploads/avatars/{{.uploader.AvatarFile}}" alt="{{.uploader.Username}}" style="width: 100%; height: 100%; object-fit: cover;">
+      </div>
+
+      <article class="card video-detail">
+        <div class="video-detail-head">
+          <div class="video-detail-title">
+            <div class="badge-row">
+              <span class="badge badge-category">{{.Video.Category}}</span>
+              <span class="badge badge-soft">{{formatBytes .Video.VideoSize}}</span>
+            </div>
+            <h1>{{.Video.Title}}</h1>
+            <div class="video-meta video-meta-lg">
+              <a href="{{.UploaderURL}}" class="meta-uploader">{{.Video.Uploader}}</a>
+              <span class="dot">·</span>
+              <span>{{timeAgo .Video.CreatedAt}}</span>
+              <span class="dot">·</span>
+              <span><span class="js-play-count">{{.Video.PlayCount}}</span> 次播放</span>
+            </div>
+          </div>
+          <div class="detail-actions">
+            {{if .LoggedIn}}
+              <button type="button" class="btn btn-like{{if .Liked}} is-liked{{end}}" id="like-button" data-liked="{{.Liked}}" aria-pressed="{{.Liked}}">
+                <span aria-hidden="true">♥</span>
+                <span class="like-label">{{if .Liked}}已喜欢{{else}}喜欢{{end}}</span>
+                <span id="like-count">{{.Video.LikeCount}}</span>
+              </button>
             {{else}}
-                <div style="width: 100%; height: 100%; background: #667eea; color: white; display: flex; align-items: center; justify-content: center; font-size: 1.2rem;">
-                    {{slice .uploader.Username 0 1}}
-                </div>
+              <a class="btn btn-like" href="/login?next={{urlquery .Video.PlayURL}}">
+                <span aria-hidden="true">♥</span> <span>{{.Video.LikeCount}}</span>
+              </a>
             {{end}}
+            <button type="button" class="btn btn-ghost" data-copy title="复制当前页面链接">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1.2-1.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              分享
+            </button>
+          </div>
         </div>
-        <div>
-            <h4 style="margin: 0;"><a href="/user/{{.uploader.Username}}">{{.uploader.Username}}</a></h4>
-            <small style="color: #666;">上传于 {{formatTime .video.CreatedAt}}</small>
+        <div class="video-description">
+          {{if .Video.Description}}{{.Video.Description}}{{else}}创作者还没有填写视频简介。{{end}}
         </div>
-    </div>
-</div>
+      </article>
 
-<div class="card">
-    <h3>评论 ({{len .comments}})</h3>
-    
-    {{if .comments}}
-        {{range $index, $comment := .comments}}
-        <div style="padding: 1rem; border-bottom: 1px solid #eee; {{if eq $index 0}}border-top: 1px solid #eee;{{end}}">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-                <strong>{{$comment.Username}}</strong>
-                <small style="color: #666;">{{formatTime $comment.CreatedAt}}</small>
-            </div>
-            <p style="margin-bottom: 0.5rem;">{{$comment.Text}}</p>
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <form method="POST" action="/like_comment" style="display: inline;">
-                    <input type="hidden" name="video_filename" value="{{$.video.VideoFilename}}">
-                    <input type="hidden" name="comment_index" value="{{$index}}">
-                    <button type="submit" style="background: none; border: none; color: #666; cursor: pointer; font-size: 0.9rem;">
-                        ❤️ 点赞 ({{$comment.Likes}})
-                    </button>
-                </form>
-            </div>
+      <section class="card comments-card" id="comments">
+        <div class="section-head section-head-tight">
+          <div>
+            <span class="eyebrow">DISCUSSION</span>
+            <h2>评论 <span class="count-pill">{{len .Comments}}</span></h2>
+          </div>
         </div>
+
+        {{if .LoggedIn}}
+          <form id="comment-form" class="comment-form" data-video="{{.Video.VideoFilename}}">
+            <span class="avatar avatar-md avatar-fallback">{{initial .CurrentUser.Username}}</span>
+            <div class="comment-form-main">
+              <textarea class="form-control" id="comment-text" name="comment_text" rows="2" maxlength="500" placeholder="说点什么吧，友善的评论更受欢迎…" required data-count-target="#comment-count"></textarea>
+              <div class="comment-form-foot">
+                <span class="form-hint"><span id="comment-count">0</span>/500</span>
+                <button type="submit" class="btn btn-primary btn-sm" data-submit-button>发表评论</button>
+              </div>
+            </div>
+          </form>
+        {{else}}
+          <div class="comment-login-prompt">
+            <span>登录后即可参与评论、点赞和收藏喜欢的内容。</span>
+            <a class="btn btn-secondary btn-sm" href="/login?next={{urlquery .Video.PlayURL}}">登录</a>
+          </div>
         {{end}}
-    {{else}}
-        <p style="text-align: center; color: #666; padding: 2rem 0;">暂无评论，快来抢沙发吧！</p>
-    {{end}}
-    
-    <form method="POST" action="/comment" style="margin-top: 2rem;">
-        <input type="hidden" name="video_filename" value="{{.video.VideoFilename}}">
-        <div class="form-group">
-            <textarea name="comment_text" class="form-control" rows="3" placeholder="写下你的评论..." required></textarea>
-        </div>
-        <button type="submit" class="btn">发表评论</button>
-    </form>
-</div>
 
-{{if .relatedVideos}}
-<div class="card">
-    <h3>相关视频</h3>
-    <div class="video-grid">
-        {{range .relatedVideos}}
-        <div class="video-card">
-            <a href="/play/{{.VideoFilename}}">
-                <img src="/static/uploads/covers/{{.CoverFilename}}" alt="{{.Title}}" class="video-thumbnail">
-            </a>
-            <div class="video-info">
-                <h4 class="video-title">{{truncate .Title 40}}</h4>
-                <div class="video-meta">
-                    <span>{{.Uploader}}</span>
-                    <span>{{formatTime .UploadTime}}</span>
+        <div class="comments-list" id="comments-list">
+          {{range .Comments}}
+            <article class="comment-item" data-comment-id="{{.ID}}">
+              <span class="avatar avatar-md avatar-fallback">{{initial .Username}}</span>
+              <div class="comment-body">
+                <div class="comment-head">
+                  <strong>{{.Username}}</strong>
+                  {{if eq .UserID $.Video.UserID}}<span class="badge badge-soft">UP主</span>{{end}}
+                  <span class="comment-time">{{timeAgo .CreatedAt}}</span>
                 </div>
+                <p class="comment-text">{{.Text}}</p>
+                <div class="comment-actions">
+                  {{if $.LoggedIn}}
+                    <button type="button" class="link-btn js-like-comment{{if .IsLikedBy $.CurrentUser.ID}} is-liked{{end}}" data-id="{{.ID}}" data-liked="{{.IsLikedBy $.CurrentUser.ID}}" aria-pressed="{{.IsLikedBy $.CurrentUser.ID}}">
+                      <span aria-hidden="true">♥</span> <span class="comment-like-count">{{.Likes}}</span>
+                    </button>
+                  {{else}}
+                    <span class="link-btn is-static"><span aria-hidden="true">♥</span> {{.Likes}}</span>
+                  {{end}}
+                  {{if or $.IsAdmin (and $.LoggedIn (eq .UserID $.CurrentUser.ID))}}
+                    <button type="button" class="link-btn link-danger js-delete-comment" data-id="{{.ID}}">删除</button>
+                  {{end}}
+                </div>
+              </div>
+            </article>
+          {{else}}
+            <div class="empty-state empty-state-sm">
+              <span class="empty-icon">💬</span>
+              <h3>还没有评论</h3>
+              <p>来抢第一个沙发，聊聊你对这个视频的看法吧。</p>
             </div>
+          {{end}}
         </div>
-        {{end}}
+      </section>
     </div>
-</div>
-{{end}}
+
+    <aside class="play-side">
+      <div class="card uploader-card">
+        <span class="eyebrow">CREATOR</span>
+        <div class="uploader-main">
+          <span class="avatar avatar-lg avatar-fallback">{{initial .Video.Uploader}}</span>
+          <div>
+            <h3>{{.Video.Uploader}}</h3>
+            <p>视频创作者</p>
+          </div>
+        </div>
+        <p class="uploader-note">喜欢这个作品？去创作者主页看看更多内容。</p>
+        <a href="{{.UploaderURL}}" class="btn btn-secondary btn-full">访问主页</a>
+      </div>
+      <div class="card play-note-card">
+        <h3>作品信息</h3>
+        <dl class="info-list">
+          <div><dt>分类</dt><dd>{{.Video.Category}}</dd></div>
+          <div><dt>发布时间</dt><dd>{{.Video.CreatedAt}}</dd></div>
+          <div><dt>文件大小</dt><dd>{{formatBytes .Video.VideoSize}}</dd></div>
+          <div><dt>累计播放</dt><dd><span class="js-play-count">{{.Video.PlayCount}}</span> 次</dd></div>
+        </dl>
+      </div>
+    </aside>
+  </div>
+</section>
 {{end}}

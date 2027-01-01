@@ -1,336 +1,140 @@
+{{define "base"}}
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>{{.title}} - FoxCM</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
-            line-height: 1.6;
-            color: #333;
-            background-color: #f5f5f5;
-        }
-        
-        .container {
-            width: 100%;
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 0 15px;
-        }
-        
-        .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 1rem 0;
-            position: sticky;
-            top: 0;
-            z-index: 1000;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-        }
-        
-        .header-content {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        
-        .logo {
-            font-size: 1.5rem;
-            font-weight: bold;
-            text-decoration: none;
-            color: white;
-        }
-        
-        .nav {
-            display: flex;
-            gap: 1rem;
-            align-items: center;
-        }
-        
-        .nav a {
-            color: white;
-            text-decoration: none;
-            padding: 0.5rem 1rem;
-            border-radius: 4px;
-            transition: background-color 0.3s;
-        }
-        
-        .nav a:hover {
-            background-color: rgba(255,255,255,0.1);
-        }
-        
-        .mobile-menu-btn {
-            display: none;
-            background: none;
-            border: none;
-            color: white;
-            font-size: 1.5rem;
-            cursor: pointer;
-        }
-        
-        .main-content {
-            padding: 2rem 0;
-            min-height: calc(100vh - 200px);
-        }
-        
-        .card {
-            background: white;
-            border-radius: 8px;
-            padding: 1.5rem;
-            margin-bottom: 1rem;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
-        }
-        
-        .btn {
-            display: inline-block;
-            padding: 0.5rem 1.5rem;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            text-decoration: none;
-            border-radius: 4px;
-            border: none;
-            cursor: pointer;
-            font-size: 1rem;
-            transition: transform 0.2s, box-shadow 0.2s;
-        }
-        
-        .btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
-        }
-        
-        .btn-secondary {
-            background: #6c757d;
-        }
-        
-        .btn-danger {
-            background: #dc3545;
-        }
-        
-        .form-group {
-            margin-bottom: 1rem;
-        }
-        
-        .form-label {
-            display: block;
-            margin-bottom: 0.5rem;
-            font-weight: 500;
-        }
-        
-        .form-control {
-            width: 100%;
-            padding: 0.75rem;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            font-size: 1rem;
-        }
-        
-        .video-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-            gap: 1.5rem;
-        }
-        
-        .video-card {
-            background: white;
-            border-radius: 8px;
-            overflow: hidden;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
-            transition: transform 0.3s;
-        }
-        
-        .video-card:hover {
-            transform: translateY(-5px);
-        }
-        
-        .video-thumbnail {
-            width: 100%;
-            height: 180px;
-            object-fit: cover;
-        }
-        
-        .video-info {
-            padding: 1rem;
-        }
-        
-        .video-title {
-            font-weight: 600;
-            margin-bottom: 0.5rem;
-            font-size: 1.1rem;
-        }
-        
-        .video-meta {
-            color: #666;
-            font-size: 0.9rem;
-            display: flex;
-            justify-content: space-between;
-        }
-        
-        .alert {
-            padding: 1rem;
-            border-radius: 4px;
-            margin-bottom: 1rem;
-        }
-        
-        .alert-success {
-            background-color: #d4edda;
-            color: #155724;
-            border: 1px solid #c3e6cb;
-        }
-        
-        .alert-error {
-            background-color: #f8d7da;
-            color: #721c24;
-            border: 1px solid #f5c6cb;
-        }
-        
-        .alert-info {
-            background-color: #d1ecf1;
-            color: #0c5460;
-            border: 1px solid #bee5eb;
-        }
-        
-        .footer {
-            background: #333;
-            color: white;
-            padding: 2rem 0;
-            text-align: center;
-            margin-top: 2rem;
-        }
-        
-        .pagination {
-            display: flex;
-            justify-content: center;
-            gap: 0.5rem;
-            margin-top: 2rem;
-        }
-        
-        .pagination a, .pagination span {
-            padding: 0.5rem 1rem;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            text-decoration: none;
-            color: #333;
-        }
-        
-        .pagination .active {
-            background: #667eea;
-            color: white;
-            border-color: #667eea;
-        }
-        
-        /* 移动端适配 */
-        @media (max-width: 768px) {
-            .nav {
-                display: none;
-                flex-direction: column;
-                position: absolute;
-                top: 100%;
-                left: 0;
-                right: 0;
-                background: #667eea;
-                padding: 1rem;
-                box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-            }
-            
-            .nav.show {
-                display: flex;
-            }
-            
-            .mobile-menu-btn {
-                display: block;
-            }
-            
-            .video-grid {
-                grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-            }
-            
-            .header-content {
-                padding: 0 15px;
-            }
-        }
-        
-        @media (max-width: 480px) {
-            .video-grid {
-                grid-template-columns: 1fr;
-            }
-            
-            .container {
-                padding: 0 10px;
-            }
-            
-            .main-content {
-                padding: 1rem 0;
-            }
-        }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  {{if .CSRF}}<meta name="csrf-token" content="{{.CSRF}}">{{end}}
+  <title>{{if .Title}}{{.Title}} · {{end}}{{.SiteTitle}}</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/js/app.js" defer></script>
 </head>
-<body>
-    <header class="header">
-        <div class="container header-content">
-            <a href="/" class="logo">{{.title}}</a>
-            <button class="mobile-menu-btn" onclick="toggleMenu()">☰</button>
-            <nav class="nav" id="mainNav">
-                <a href="/">首页</a>
-                <a href="/search">搜索</a>
-                {{if .userID}}
-                    <a href="/upload">上传</a>
-                    <a href="/user/{{.username}}">个人中心</a>
-                    {{if .isAdmin}}
-                        <a href="/admin">管理</a>
-                    {{end}}
-                    <a href="/logout" class="btn btn-secondary">退出</a>
-                {{else}}
-                    <a href="/login" class="btn">登录</a>
-                    <a href="/register">注册</a>
-                {{end}}
-            </nav>
-        </div>
-    </header>
+<body class="site-body">
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="{{.SiteTitle}} 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M4 3.5 10 8h4l6-4.5-1.7 9L12 20l-6.3-7.5L4 3.5Z" fill="currentColor"/><path d="m8.6 11.3 1.9 1.9 1.5-1.5 1.5 1.5 1.9-1.9" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span class="brand-name">{{.SiteTitle}}</span>
+      </a>
 
-    <main class="main-content">
-        <div class="container">
-            {{if .flashes}}
-                {{range .flashes}}
-                    <div class="alert alert-{{.category}}">{{.message}}</div>
-                {{end}}
-            {{end}}
-            
-            {{template "content" .}}
-        </div>
-    </main>
+      <nav class="main-nav" aria-label="主导航">
+        <a href="/" class="nav-link{{if eq .CurrentPath "/"}} is-active{{end}}">首页</a>
+        <a href="/search" class="nav-link{{if eq .CurrentPath "/search"}} is-active{{end}}">发现</a>
+        {{if .LoggedIn}}<a href="/upload" class="nav-link{{if eq .CurrentPath "/upload"}} is-active{{end}}">上传</a>{{end}}
+        {{if .IsAdmin}}<a href="/admin" class="nav-link{{if eq .CurrentPath "/admin"}} is-active{{end}}">管理</a>{{end}}
+      </nav>
 
-    <footer class="footer">
-        <div class="container">
-            <p>© {{now.Year}} {{.title}} - 媒体分享平台</p>
-            <p>由 <a href="https://www.byusistudio.fun">Kernivon</a> 官方开发搭建</p>
-            <p>数据存储于 <a href="https://www.cdifit.com">Cdifit</a></p>
-            <p>基于 Go + Gin 构建</p>
-        </div>
-    </footer>
+      <form class="header-search" action="/search" method="get" role="search">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <input type="search" name="q" placeholder="搜索视频、创作者…" aria-label="搜索视频" maxlength="100">
+        <button type="submit" class="search-submit" aria-label="搜索">搜索</button>
+      </form>
 
-    <script>
-        function toggleMenu() {
-            const nav = document.getElementById('mainNav');
-            nav.classList.toggle('show');
-        }
-        
-        // 自动隐藏移动端菜单
-        document.addEventListener('click', function(e) {
-            const nav = document.getElementById('mainNav');
-            const menuBtn = document.querySelector('.mobile-menu-btn');
-            
-            if (!nav.contains(e.target) && !menuBtn.contains(e.target) && nav.classList.contains('show')) {
-                nav.classList.remove('show');
-            }
-        });
-    </script>
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="theme-toggle" title="切换深浅色" aria-label="切换深浅色">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        </button>
+        {{if .LoggedIn}}
+          <a href="/upload" class="btn btn-primary btn-sm header-upload">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            上传
+          </a>
+          <details class="user-menu">
+            <summary class="user-chip" aria-label="账号菜单">
+              {{if .CurrentUser.AvatarURLPath}}<img class="avatar avatar-sm" src="{{.CurrentUser.AvatarURLPath}}" alt="{{.CurrentUser.Username}} 的头像">{{else}}<span class="avatar avatar-sm avatar-fallback">{{initial .CurrentUser.Username}}</span>{{end}}
+              <span class="user-name">{{.CurrentUser.Username}}</span>
+              <svg class="chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </summary>
+            <div class="user-dropdown">
+              <div class="user-dropdown-head">
+                <strong>{{.CurrentUser.Username}}</strong>
+                {{if .CurrentUser.Email}}<span>{{.CurrentUser.Email}}</span>{{end}}
+              </div>
+              <a href="/user/{{.CurrentUser.Username}}" class="dropdown-link">个人主页</a>
+              <a href="/upload" class="dropdown-link">上传视频</a>
+              {{if .IsAdmin}}<a href="/admin" class="dropdown-link">管理后台</a>{{end}}
+              <form action="/logout" method="post">
+                <input type="hidden" name="_csrf" value="{{.CSRF}}">
+                <button type="submit" class="dropdown-link dropdown-danger">退出登录</button>
+              </form>
+            </div>
+          </details>
+        {{else}}
+          <a href="/login" class="btn btn-ghost btn-sm">登录</a>
+          <a href="/login" class="btn btn-primary btn-sm header-upload">开始使用</a>
+        {{end}}
+        <button type="button" class="icon-btn nav-toggle" id="nav-toggle" aria-label="展开导航" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="site-main">
+    {{if .Flashes}}
+      <div class="container flash-stack" aria-live="polite">
+        {{range .Flashes}}
+          <div class="alert alert-{{.Kind}}" role="status">
+            <span>{{.Text}}</span>
+            <button type="button" class="alert-close" data-dismiss aria-label="关闭提示">×</button>
+          </div>
+        {{end}}
+      </div>
+    {{end}}
+    {{template "content" .}}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-mark brand-mark-sm" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M4 3.5 10 8h4l6-4.5-1.7 9L12 20l-6.3-7.5L4 3.5Z" fill="currentColor"/></svg>
+        </span>
+        <div>
+          <strong>{{.SiteTitle}}</strong>
+          <p>记录、分享，让每一段画面被看见。</p>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="/">首页</a>
+        <a href="/search">发现</a>
+        {{if .LoggedIn}}<a href="/upload">上传视频</a>{{end}}
+      </div>
+      <p class="footer-copy">© {{.CurrentYear}} {{.SiteTitle}} · 视频与封面由 WebDAV 统一存储 · 登录服务由 Cdifit 提供</p>
+    </div>
+  </footer>
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
 </body>
 </html>
+{{end}}
+
+{{define "videoCard"}}
+<article class="video-card">
+  <a class="video-thumb" href="{{.PlayURL}}" aria-label="播放 {{.Title}}">
+    <img src="{{.CoverURLPath}}" alt="{{.Title}} 的封面" loading="lazy">
+    <span class="video-category">{{.Category}}</span>
+    <span class="video-play-badge">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5.5v13l11-6.5L7 5.5Z"/></svg>
+      {{formatCount .PlayCount}}
+    </span>
+  </a>
+  <div class="video-body">
+    <h3 class="video-title"><a href="{{.PlayURL}}">{{.Title}}</a></h3>
+    <div class="video-meta">
+      <span class="video-uploader">{{.Uploader}}</span>
+      <span>{{timeAgo .CreatedAt}}</span>
+    </div>
+    <div class="video-stats">
+      <span>♥ {{formatCount .LikeCount}}</span>
+      <span class="dot">·</span>
+      <span>{{formatBytes .VideoSize}}</span>
+    </div>
+  </div>
+</article>
+{{end}}

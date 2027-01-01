@@ -1,0 +1,46 @@
+{{define "content"}}
+<section class="page-section container">
+  <div class="profile-hero card">
+    <div class="profile-avatar">
+      {{if .AvatarURL}}<img src="{{.AvatarURL}}" alt="{{.ProfileUser.Username}} 的头像">{{else}}<span>{{initial .ProfileUser.Username}}</span>{{end}}
+    </div>
+    <div class="profile-info">
+      <span class="eyebrow">CREATOR PROFILE</span>
+      <h1>{{.ProfileUser.Username}}{{if .IsSelf}} <span class="badge badge-soft">这是你</span>{{end}}</h1>
+      <div class="profile-meta">
+        {{if .IsSelf}}<span>{{.ProfileUser.Email}}</span>{{end}}
+        <span>加入于 {{.ProfileUser.CreatedAt}}</span>
+        <span>{{.VideoCount}} 个视频作品</span>
+      </div>
+    </div>
+    {{if .IsSelf}}
+      <form class="avatar-form" action="/upload_avatar" method="post" enctype="multipart/form-data" data-auto-submit>
+        <input type="hidden" name="_csrf" value="{{.CSRF}}">
+        <input class="sr-only" id="avatar-input" name="avatar" type="file" accept="image/jpeg,image/png,image/gif,image/webp" data-max-size="5242880" data-auto-submit-input required>
+        <label class="btn btn-secondary" for="avatar-input">更换头像</label>
+      </form>
+    {{end}}
+  </div>
+
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">WORKS</span>
+      <h2>TA 的视频</h2>
+    </div>
+    {{if .IsSelf}}<a href="/upload" class="btn btn-primary btn-sm">上传新视频</a>{{end}}
+  </div>
+
+  {{if .Videos}}
+    <div class="video-grid">
+      {{range .Videos}}{{template "videoCard" .}}{{end}}
+    </div>
+  {{else}}
+    <div class="empty-state">
+      <span class="empty-icon">📺</span>
+      <h3>{{if .IsSelf}}你还没有上传过视频{{else}}TA 还没有发布视频{{end}}</h3>
+      <p>{{if .IsSelf}}选择一段值得分享的画面，发布你的第一个作品吧。{{else}}关注一下，期待创作者的第一部作品。{{end}}</p>
+      {{if .IsSelf}}<a href="/upload" class="btn btn-primary">上传第一个视频</a>{{end}}
+    </div>
+  {{end}}
+</section>
+{{end}}
