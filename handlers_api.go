@@ -71,7 +71,7 @@ func (a *App) handleAPIDeleteComment(c *gin.Context) {
 		return
 	}
 	found := false
-	ownerID := 0
+	ownerID := ""
 	for _, comment := range a.store.CommentsForVideo(filename) {
 		if comment.ID == commentID {
 			found = true

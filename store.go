@@ -21,6 +21,8 @@ var (
 	errSelfDelete       = errors.New("不能删除当前登录的账号")
 	errHasContent       = errors.New("该用户仍有视频，请勾选“同时删除其视频”后再删除")
 	errInvalidCategory  = errors.New("不支持的视频分类")
+	errCdifitIDMissing  = errors.New("Cdifit 未返回用户标识")
+	errCdifitIDConflict = errors.New("该 Cdifit 用户标识已绑定到其他账号")
 )
 
 const timeLayout = "2006-01-02 15:04:05"
@@ -62,17 +64,37 @@ func (s *Store) Load() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if err := s.loadUsersLocked(); err != nil {
+	legacyUsers, usersChanged, err := s.loadUsersLocked()
+	if err != nil {
 		return err
 	}
-	if err := s.loadVideosLocked(); err != nil {
+	videosChanged, err := s.loadVideosLocked(legacyUsers)
+	if err != nil {
 		return err
 	}
-	if err := s.loadCommentsLocked(); err != nil {
+	commentsChanged, err := s.loadCommentsLocked(legacyUsers)
+	if err != nil {
 		return err
 	}
 	if err := s.loadConfigLocked(); err != nil {
 		return err
+	}
+	// Persist migrated references before committing the profile format where
+	// numeric legacy IDs are no longer available for resolving those references.
+	if videosChanged {
+		if err := s.saveVideosLocked(); err != nil {
+			return err
+		}
+	}
+	if commentsChanged {
+		if err := s.saveCommentsLocked(); err != nil {
+			return err
+		}
+	}
+	if usersChanged {
+		if err := s.saveUsersLocked(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -94,31 +116,84 @@ func readJSONFile(path string, target any) (bool, error) {
 	return true, nil
 }
 
-func (s *Store) loadUsersLocked() error {
+func (s *Store) loadUsersLocked() (map[string]string, bool, error) {
 	path := filepath.Join(s.dataDir, "users.json")
 	found, err := readJSONFile(path, &s.users)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	if !found {
 		// Earlier versions stored the account list in user.json.
 		if _, err := readJSONFile(filepath.Join(s.dataDir, "user.json"), &s.users); err != nil {
-			return err
+			return nil, false, err
 		}
 	}
+	legacyUsers := map[string]string{}
+	changed := false
 	for i := range s.users {
-		s.users[i].Username = strings.TrimSpace(s.users[i].Username)
-		s.users[i].Email = strings.ToLower(strings.TrimSpace(s.users[i].Email))
+		u := &s.users[i]
+		u.Username = strings.TrimSpace(u.Username)
+		u.Email = strings.ToLower(strings.TrimSpace(u.Email))
+		if u.legacyNumericID != "" {
+			legacyUsers[u.legacyNumericID] = u.ID
+		}
+		if u.legacyFormat || u.ID == "" {
+			changed = true
+		}
+		u.legacyNumericID = ""
+		u.legacyFormat = false
+		if u.ID == "" {
+			// Keep severely damaged records addressable without ever using a
+			// display name as the identity. The next Cdifit login heals it.
+			u.ID = fmt.Sprintf("legacy-unknown-%d", i+1)
+		}
 	}
-	return nil
+	return legacyUsers, changed, nil
 }
 
-func (s *Store) loadVideosLocked() error {
-	if _, err := readJSONFile(filepath.Join(s.dataDir, "videos.json"), &s.videos); err != nil {
-		return err
+func mapLegacyUserID(id string, legacyUsers map[string]string) string {
+	if mapped, ok := legacyUsers[id]; ok && mapped != "" {
+		return mapped
 	}
+	return id
+}
+
+func mapLegacyUserIDs(ids []string, legacyUsers map[string]string) ([]string, bool) {
+	out := make([]string, 0, len(ids))
+	seen := map[string]bool{}
+	changed := false
+	for _, id := range ids {
+		mapped := mapLegacyUserID(id, legacyUsers)
+		if mapped != id {
+			changed = true
+		}
+		if mapped == "" || seen[mapped] {
+			changed = true
+			continue
+		}
+		seen[mapped] = true
+		out = append(out, mapped)
+	}
+	return out, changed
+}
+
+func (s *Store) loadVideosLocked(legacyUsers map[string]string) (bool, error) {
+	if _, err := readJSONFile(filepath.Join(s.dataDir, "videos.json"), &s.videos); err != nil {
+		return false, err
+	}
+	changed := false
 	for i := range s.videos {
 		v := &s.videos[i]
+		if mapped := mapLegacyUserID(v.UserID, legacyUsers); mapped != v.UserID {
+			v.UserID = mapped
+			changed = true
+		}
+		likedBy, likedChanged := mapLegacyUserIDs(v.LikedBy, legacyUsers)
+		v.LikedBy = likedBy
+		if likedChanged {
+			v.LikeCount = len(v.LikedBy)
+			changed = true
+		}
 		if v.Category == "" {
 			v.Category = DefaultCategory
 		}
@@ -135,18 +210,35 @@ func (s *Store) loadVideosLocked() error {
 			v.UploadTime = v.CreatedAt
 		}
 	}
-	return nil
+	return changed, nil
 }
 
-func (s *Store) loadCommentsLocked() error {
+func (s *Store) loadCommentsLocked(legacyUsers map[string]string) (bool, error) {
 	s.comments = map[string][]Comment{}
 	if _, err := readJSONFile(filepath.Join(s.dataDir, "comments.json"), &s.comments); err != nil {
-		return err
+		return false, err
 	}
 	if s.comments == nil {
 		s.comments = map[string][]Comment{}
 	}
-	return nil
+	changed := false
+	for filename, list := range s.comments {
+		for i := range list {
+			c := &list[i]
+			if mapped := mapLegacyUserID(c.UserID, legacyUsers); mapped != c.UserID {
+				c.UserID = mapped
+				changed = true
+			}
+			likedBy, likedChanged := mapLegacyUserIDs(c.LikedBy, legacyUsers)
+			c.LikedBy = likedBy
+			if likedChanged {
+				c.Likes = len(c.LikedBy)
+				changed = true
+			}
+		}
+		s.comments[filename] = list
+	}
+	return changed, nil
 }
 
 func (s *Store) loadConfigLocked() error {
@@ -246,9 +338,13 @@ func (s *Store) Users() []User {
 	return out
 }
 
-func (s *Store) UserByID(id int) (User, bool) {
+func (s *Store) UserByID(id string) (User, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return User{}, false
+	}
 	for _, u := range s.users {
 		if u.ID == id {
 			return u, true
@@ -285,7 +381,7 @@ func sanitizeUsername(raw, email string) string {
 	return string(runes)
 }
 
-func (s *Store) uniqueUsernameLocked(desired string, skipID int) string {
+func (s *Store) uniqueUsernameLocked(desired string, skipID string) string {
 	base := desired
 	if base == "" {
 		base = "用户"
@@ -314,44 +410,57 @@ func (s *Store) UpsertCdifitUser(info CdifitUser, adminEmails map[string]bool) (
 	defer s.mu.Unlock()
 
 	email := strings.ToLower(strings.TrimSpace(info.Email))
+	identity := strings.TrimSpace(info.ID)
+	if identity == "" {
+		return User{}, errCdifitIDMissing
+	}
 	idx := -1
 	for i := range s.users {
-		u := &s.users[i]
-		if info.ID != "" && u.CdifitID == info.ID {
-			idx = i
-			break
-		}
-		if email != "" && strings.EqualFold(u.Email, email) {
+		if s.users[i].ID == identity {
 			idx = i
 			break
 		}
 	}
-	now := nowString()
-	var user User
-	if idx < 0 {
-		maxID := 0
-		for _, u := range s.users {
-			if u.ID > maxID {
-				maxID = u.ID
+	// Prefer an existing canonical identity over an email match. A later
+	// profile response may legitimately change the account email, and it must
+	// never collide with another legacy row that happens to share that email.
+	if idx < 0 && email != "" {
+		for i := range s.users {
+			if strings.EqualFold(s.users[i].Email, email) {
+				idx = i
+				break
 			}
 		}
+	}
+	now := nowString()
+	var user User
+	idChanged := false
+	if idx < 0 {
 		user = User{
-			ID:        maxID + 1,
+			ID:        identity,
 			Email:     email,
-			CdifitID:  info.ID,
 			IsAdmin:   (len(s.users) == 0 && len(adminEmails) == 0) || adminEmails[email],
+			AvatarURL: sanitizeAvatarURL(info.Avatar),
 			CreatedAt: now,
 			LastLogin: now,
 		}
-		user.Username = s.uniqueUsernameLocked(sanitizeUsername(info.Username, email), 0)
+		user.Username = s.uniqueUsernameLocked(sanitizeUsername(info.Username, email), "")
 		s.users = append(s.users, user)
 	} else {
+		oldID := s.users[idx].ID
+		if oldID != identity {
+			for i := range s.users {
+				if i != idx && s.users[i].ID == identity {
+					return User{}, errCdifitIDConflict
+				}
+			}
+			s.reassignUserIDLocked(oldID, identity)
+			s.users[idx].ID = identity
+			idChanged = true
+		}
 		user = s.users[idx]
 		if email != "" {
 			user.Email = email
-		}
-		if info.ID != "" {
-			user.CdifitID = info.ID
 		}
 		desired := sanitizeUsername(info.Username, user.Email)
 		if desired != "" && !strings.EqualFold(desired, user.Username) {
@@ -360,13 +469,79 @@ func (s *Store) UpsertCdifitUser(info CdifitUser, adminEmails map[string]bool) (
 		if adminEmails[strings.ToLower(user.Email)] {
 			user.IsAdmin = true
 		}
+		// Cdifit is the single source of truth for avatars. Keep the last
+		// valid remote value when a profile response temporarily omits it.
+		if avatar := sanitizeAvatarURL(info.Avatar); avatar != "" {
+			user.AvatarURL = avatar
+		}
 		user.LastLogin = now
 		s.users[idx] = user
+	}
+	if idChanged {
+		if err := s.saveVideosLocked(); err != nil {
+			return user, err
+		}
+		if err := s.saveCommentsLocked(); err != nil {
+			return user, err
+		}
 	}
 	if err := s.saveUsersLocked(); err != nil {
 		return user, err
 	}
 	return user, nil
+}
+
+// reassignUserIDLocked rewrites every ownership and like reference when a
+// legacy account is healed to its Cdifit cdifit_id.
+func (s *Store) reassignUserIDLocked(oldID, newID string) {
+	if oldID == "" || newID == "" || oldID == newID {
+		return
+	}
+	for i := range s.videos {
+		v := &s.videos[i]
+		if v.UserID == oldID {
+			v.UserID = newID
+		}
+		if likedBy, changed := reassignUserReferences(v.LikedBy, oldID, newID); changed {
+			v.LikedBy = likedBy
+			v.LikeCount = len(likedBy)
+		}
+	}
+	for filename, list := range s.comments {
+		for i := range list {
+			c := &list[i]
+			if c.UserID == oldID {
+				c.UserID = newID
+			}
+			if likedBy, changed := reassignUserReferences(c.LikedBy, oldID, newID); changed {
+				c.LikedBy = likedBy
+				c.Likes = len(likedBy)
+			}
+		}
+		s.comments[filename] = list
+	}
+}
+
+func reassignUserReferences(ids []string, oldID, newID string) ([]string, bool) {
+	out := make([]string, 0, len(ids))
+	seen := map[string]bool{}
+	changed := false
+	for _, id := range ids {
+		mapped := id
+		if mapped == oldID {
+			mapped = newID
+		}
+		if mapped != id {
+			changed = true
+		}
+		if mapped == "" || seen[mapped] {
+			changed = true
+			continue
+		}
+		seen[mapped] = true
+		out = append(out, mapped)
+	}
+	return out, changed
 }
 
 func (s *Store) adminCountLocked() int {
@@ -379,9 +554,10 @@ func (s *Store) adminCountLocked() int {
 	return n
 }
 
-func (s *Store) SetAdmin(id int, isAdmin bool) error {
+func (s *Store) SetAdmin(id string, isAdmin bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	id = strings.TrimSpace(id)
 	idx := -1
 	for i := range s.users {
 		if s.users[i].ID == id {
@@ -404,8 +580,8 @@ type DeleteUserResult struct {
 	AvatarFile    string
 }
 
-func removeInt(list []int, target int) ([]int, bool) {
-	out := make([]int, 0, len(list))
+func removeString(list []string, target string) ([]string, bool) {
+	out := make([]string, 0, len(list))
 	found := false
 	for _, v := range list {
 		if v == target {
@@ -420,9 +596,10 @@ func removeInt(list []int, target int) ([]int, bool) {
 // DeleteUser removes the profile. With deleteContent, owned videos and their
 // comments are deleted too; otherwise the operation fails while videos exist.
 // The user's comments and likes on other videos are always cleaned up.
-func (s *Store) DeleteUser(id int, deleteContent bool, actorID int) (DeleteUserResult, error) {
+func (s *Store) DeleteUser(id string, deleteContent bool, actorID string) (DeleteUserResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	id = strings.TrimSpace(id)
 	if id == actorID {
 		return DeleteUserResult{}, errSelfDelete
 	}
@@ -468,7 +645,7 @@ func (s *Store) DeleteUser(id int, deleteContent bool, actorID int) (DeleteUserR
 			if c.UserID == id {
 				continue
 			}
-			if _, removed := removeInt(c.LikedBy, id); removed && c.Likes > 0 {
+			if _, removed := removeString(c.LikedBy, id); removed && c.Likes > 0 {
 				c.Likes--
 			}
 			filtered = append(filtered, c)
@@ -481,7 +658,7 @@ func (s *Store) DeleteUser(id int, deleteContent bool, actorID int) (DeleteUserR
 	}
 	for i := range s.videos {
 		v := &s.videos[i]
-		if _, removed := removeInt(v.LikedBy, id); removed && v.LikeCount > 0 {
+		if _, removed := removeString(v.LikedBy, id); removed && v.LikeCount > 0 {
 			v.LikeCount--
 		}
 		v.CommentCount = len(s.comments[v.VideoFilename])
@@ -500,7 +677,7 @@ func (s *Store) DeleteUser(id int, deleteContent bool, actorID int) (DeleteUserR
 	return result, nil
 }
 
-func (s *Store) UpdateAvatar(userID int, filename string) (string, error) {
+func (s *Store) UpdateAvatar(userID string, filename string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.users {
@@ -518,13 +695,13 @@ func (s *Store) AdminUsers(query string, page, pageSize int) ([]AdminUserRow, in
 	defer s.mu.RUnlock()
 	q := strings.ToLower(strings.TrimSpace(query))
 	rows := make([]AdminUserRow, 0, len(s.users))
-	counts := map[int]int{}
+	counts := map[string]int{}
 	for _, v := range s.videos {
 		counts[v.UserID]++
 	}
 	for _, u := range s.users {
 		if q != "" {
-			hay := strings.ToLower(fmt.Sprintf("%s %s %s", u.Username, u.Email, u.CdifitID))
+			hay := strings.ToLower(fmt.Sprintf("%s %s %s", u.ID, u.Username, u.Email))
 			if !strings.Contains(hay, q) {
 				continue
 			}
@@ -609,7 +786,7 @@ func normalizeSort(value string) string {
 	}
 }
 
-func (s *Store) UserVideos(userID int) []Video {
+func (s *Store) UserVideos(userID string) []Video {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := []Video{}
@@ -703,7 +880,7 @@ func (s *Store) RecordPlay(filename string) (Video, error) {
 
 // ToggleVideoLike adds or removes a like for the user and keeps LikeCount in
 // sync, preventing repeated likes of the same video.
-func (s *Store) ToggleVideoLike(filename string, userID int) (int, bool, error) {
+func (s *Store) ToggleVideoLike(filename string, userID string) (int, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.videos {
@@ -711,7 +888,7 @@ func (s *Store) ToggleVideoLike(filename string, userID int) (int, bool, error) 
 			continue
 		}
 		v := &s.videos[i]
-		if existing, liked := removeInt(v.LikedBy, userID); liked {
+		if existing, liked := removeString(v.LikedBy, userID); liked {
 			v.LikedBy = existing
 			if v.LikeCount > 0 {
 				v.LikeCount--
@@ -825,11 +1002,19 @@ func (s *Store) CommentsForVideo(filename string) []Comment {
 	out := make([]Comment, len(list))
 	for i, c := range list {
 		out[i] = c.Copy()
+		if c.UserID != "" {
+			for _, u := range s.users {
+				if u.ID == c.UserID {
+					out[i].AvatarURL = u.AvatarURLPath()
+					break
+				}
+			}
+		}
 	}
 	return out
 }
 
-func (s *Store) CommentsForVideoByUser(filename string, userID int) []Comment {
+func (s *Store) CommentsForVideoByUser(filename string, userID string) []Comment {
 	list := s.CommentsForVideo(filename)
 	out := make([]Comment, len(list))
 	for i, c := range list {
@@ -866,7 +1051,7 @@ func (s *Store) AddComment(filename string, user User, text string) (Comment, er
 		Username:  user.Username,
 		Text:      text,
 		CreatedAt: nowString(),
-		LikedBy:   []int{},
+		LikedBy:   []string{},
 	}
 	s.comments[filename] = append(s.comments[filename], c)
 	s.videos[idx].CommentCount = len(s.comments[filename])
@@ -910,7 +1095,7 @@ func (s *Store) DeleteComment(filename string, commentID int) (bool, error) {
 	return true, s.saveVideosLocked()
 }
 
-func (s *Store) ToggleCommentLike(filename string, commentID, userID int) (Comment, error) {
+func (s *Store) ToggleCommentLike(filename string, commentID int, userID string) (Comment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := s.comments[filename]
@@ -918,7 +1103,7 @@ func (s *Store) ToggleCommentLike(filename string, commentID, userID int) (Comme
 		if list[i].ID != commentID {
 			continue
 		}
-		if likedBy, liked := removeInt(list[i].LikedBy, userID); liked {
+		if likedBy, liked := removeString(list[i].LikedBy, userID); liked {
 			list[i].LikedBy = likedBy
 			if list[i].Likes > 0 {
 				list[i].Likes--

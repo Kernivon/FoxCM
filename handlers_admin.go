@@ -50,6 +50,7 @@ func (a *App) handleAdminOverview(c *gin.Context) {
 			"url":          cfg.WebDAV.URL,
 			"username":     cfg.WebDAV.Username,
 			"root":         cfg.WebDAV.Root,
+			"public_url":   cfg.WebDAV.PublicURL,
 			"has_password": cfg.WebDAV.Password != "",
 		},
 	})
@@ -62,8 +63,8 @@ func (a *App) handleAdminUsers(c *gin.Context) {
 }
 
 func (a *App) handleAdminSetRole(c *gin.Context) {
-	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil || id <= 0 {
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" || len(id) > 256 {
 		apiError(c, http.StatusBadRequest, "用户编号无效")
 		return
 	}
@@ -95,8 +96,8 @@ func (a *App) handleAdminSetRole(c *gin.Context) {
 }
 
 func (a *App) handleAdminDeleteUser(c *gin.Context) {
-	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil || id <= 0 {
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" || len(id) > 256 {
 		apiError(c, http.StatusBadRequest, "用户编号无效")
 		return
 	}
@@ -219,11 +220,12 @@ func (a *App) handleAdminUpdateSettings(c *gin.Context) {
 	var payload struct {
 		Title  string `json:"title"`
 		WebDAV struct {
-			Enabled  bool   `json:"enabled"`
-			URL      string `json:"url"`
-			Username string `json:"username"`
-			Password string `json:"password"`
-			Root     string `json:"root"`
+			Enabled   bool   `json:"enabled"`
+			URL       string `json:"url"`
+			Username  string `json:"username"`
+			Password  string `json:"password"`
+			Root      string `json:"root"`
+			PublicURL string `json:"public_url"`
 		} `json:"webdav"`
 	}
 	if err := c.ShouldBindJSON(&payload); err != nil {
@@ -236,15 +238,16 @@ func (a *App) handleAdminUpdateSettings(c *gin.Context) {
 		return
 	}
 	cfg := WebDAVConfig{
-		Enabled:  payload.WebDAV.Enabled,
-		URL:      strings.TrimSpace(payload.WebDAV.URL),
-		Username: strings.TrimSpace(payload.WebDAV.Username),
-		Password: payload.WebDAV.Password,
-		Root:     strings.TrimSpace(payload.WebDAV.Root),
+		Enabled:   payload.WebDAV.Enabled,
+		URL:       strings.TrimSpace(payload.WebDAV.URL),
+		Username:  strings.TrimSpace(payload.WebDAV.Username),
+		Password:  payload.WebDAV.Password,
+		Root:      strings.TrimSpace(payload.WebDAV.Root),
+		PublicURL: strings.TrimSpace(payload.WebDAV.PublicURL),
 	}
 	if err := a.store.UpdateSettings(title, cfg); err != nil {
 		if errors.Is(err, errInvalidWebDAVURL) {
-			apiError(c, http.StatusBadRequest, "WebDAV 地址或路径无效：需要 http(s) 地址，路径不能包含 .. 等特殊片段")
+			apiError(c, http.StatusBadRequest, "WebDAV 地址、根目录或公开下载前缀无效：需要 http(s) 地址，路径不能包含 .. 等特殊片段")
 		} else {
 			log.Printf("保存系统设置失败: %v", err)
 			apiError(c, http.StatusInternalServerError, "保存设置失败")
@@ -254,9 +257,10 @@ func (a *App) handleAdminUpdateSettings(c *gin.Context) {
 	saved := a.store.Config().WebDAV
 	a.flash(c, "success", "系统设置已保存")
 	c.JSON(http.StatusOK, gin.H{
-		"ok":   true,
-		"url":  saved.URL,
-		"root": saved.Root,
+		"ok":         true,
+		"url":        saved.URL,
+		"root":       saved.Root,
+		"public_url": saved.PublicURL,
 	})
 }
 

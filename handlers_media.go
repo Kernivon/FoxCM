@@ -104,18 +104,45 @@ func (a *App) handlePlay(c *gin.Context) {
 	}
 	user, logged := a.currentUser(c)
 	comments := a.store.CommentsForVideo(filename)
+	playURL := video.MediaURL()
+	fallbackURL := video.MediaURL()
+	if video.VideoStorageType == "webdav" {
+		cfg := a.store.Config().WebDAV
+		if cfg.Validate() == nil && cfg.PublicURL != "" {
+			if direct := a.webdavFor(cfg).publicObjectURL("videos", video.VideoFilename, video.VideoURL); direct != "" {
+				playURL = direct
+			}
+		}
+	}
+	uploaderAvatarURL := ""
+	uploaderURL := "/user/" + url.PathEscape(video.UserID)
+	if uploader, found := a.store.UserByID(video.UserID); found {
+		uploaderAvatarURL = uploader.AvatarURLPath()
+		uploaderURL = "/user/" + url.PathEscape(uploader.ID)
+	}
 	a.renderPage(c, http.StatusOK, "play.html", video.Title, gin.H{
-		"Video":       video,
-		"Liked":       logged && video.IsLikedBy(user.ID),
-		"Comments":    comments,
-		"LoggedIn":    logged,
-		"UploaderURL": "/user/" + url.PathEscape(video.Uploader),
+		"Video":             video,
+		"VideoPlayURL":      playURL,
+		"VideoFallbackURL":  fallbackURL,
+		"Liked":             logged && video.IsLikedBy(user.ID),
+		"Comments":          comments,
+		"LoggedIn":          logged,
+		"UploaderURL":       uploaderURL,
+		"UploaderAvatarURL": uploaderAvatarURL,
 	})
 }
 
 func (a *App) handleProfile(c *gin.Context) {
-	username := c.Param("username")
-	profile, ok := a.store.UserByUsername(username)
+	identifier := strings.TrimSpace(c.Param("id"))
+	profile, ok := a.store.UserByID(identifier)
+	if !ok {
+		// Links created by older releases used the display name. Keep them
+		// working, but send visitors and crawlers to the canonical cdifit_id.
+		if legacy, found := a.store.UserByUsername(identifier); found {
+			c.Redirect(http.StatusMovedPermanently, "/user/"+url.PathEscape(legacy.ID))
+			return
+		}
+	}
 	if !ok {
 		a.renderError(c, http.StatusNotFound, "用户不存在", "没有找到这个用户。")
 		return
@@ -177,9 +204,20 @@ func (a *App) proxyWebDAV(c *gin.Context, kind, filename, storedURL string) {
 		http.Error(c.Writer, "WebDAV 存储暂未配置", http.StatusServiceUnavailable)
 		return
 	}
-	client := newWebDAVClient(cfg)
-	resp, err := client.Open(c.Request.Context(), c.Request.Method, kind, filename, storedURL, c.GetHeader("Range"))
+	client := a.webdavFor(cfg)
+	headers := make(http.Header)
+	for _, key := range []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since"} {
+		if value := c.GetHeader(key); value != "" {
+			headers.Set(key, value)
+		}
+	}
+	resp, err := client.Open(c.Request.Context(), c.Request.Method, kind, filename, storedURL, headers)
 	if err != nil {
+		if c.Request.Context().Err() != nil {
+			// The browser aborted its request (seek/switch/tab closed); this is
+			// not an upstream storage failure.
+			return
+		}
 		log.Printf("WebDAV 读取 %s/%s 失败: %v", kind, filename, err)
 		http.Error(c.Writer, "WebDAV 媒体读取失败", http.StatusBadGateway)
 		return
@@ -198,9 +236,20 @@ func (a *App) proxyWebDAV(c *gin.Context, kind, filename, storedURL string) {
 		return
 	}
 	for _, key := range []string{"Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified", "Cache-Control"} {
+		if (resp.StatusCode == http.StatusNotModified || resp.StatusCode == http.StatusRequestedRangeNotSatisfiable) && key == "Content-Length" {
+			continue
+		}
 		if value := resp.Header.Get(key); value != "" {
 			c.Header(key, value)
 		}
+	}
+	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		c.Status(resp.StatusCode)
+		return
+	}
+	if resp.StatusCode == http.StatusNotModified {
+		c.Status(resp.StatusCode)
+		return
 	}
 	// Some WebDAV servers hand media back as application/octet-stream even
 	// though the extension is known. Always send the type the browser needs
@@ -210,16 +259,23 @@ func (a *App) proxyWebDAV(c *gin.Context, kind, filename, storedURL string) {
 	} else {
 		c.Header("Content-Type", contentTypeForVideo(filename))
 	}
-	if c.Writer.Header().Get("Accept-Ranges") == "" {
+	// Only advertise byte ranges when the upstream actually told us it supports
+	// them (or proved it by answering with a partial response). Claiming range
+	// support on behalf of a server that lacks it breaks browser seeking.
+	if resp.StatusCode == http.StatusPartialContent && c.Writer.Header().Get("Accept-Ranges") == "" {
 		c.Header("Accept-Ranges", "bytes")
 	}
 	if c.Writer.Header().Get("Cache-Control") == "" {
 		c.Header("Cache-Control", "public, max-age=3600")
 	}
+	c.Header("X-Accel-Buffering", "no")
 	c.Status(resp.StatusCode)
+	c.Writer.Flush()
 	if c.Request.Method != http.MethodHead {
 		if _, err := io.Copy(c.Writer, resp.Body); err != nil {
-			log.Printf("转发 WebDAV 媒体 %s 中断: %v", filename, err)
+			if c.Request.Context().Err() == nil {
+				log.Printf("转发 WebDAV 媒体 %s 中断: %v", filename, err)
+			}
 		}
 	}
 }
@@ -385,7 +441,7 @@ func (a *App) cleanupStored(kind, storageType, filename, storedURL string) error
 		if err := cfg.Validate(); err != nil {
 			return errors.New("WebDAV 配置不可用，无法清理远端文件 " + filename)
 		}
-		client := newWebDAVClient(cfg)
+		client := a.webdavFor(cfg)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		return client.Delete(ctx, kind, filename, storedURL)
@@ -526,7 +582,7 @@ func (a *App) handleUploadSubmit(c *gin.Context) {
 			return
 		}
 		storageType = "webdav"
-		davClient = newWebDAVClient(dav)
+		davClient = a.webdavFor(dav)
 		if err := davClient.EnsureCollections(ctx, "videos", "covers"); err != nil {
 			log.Printf("WebDAV 目录准备失败: %v", err)
 			fail(http.StatusBadGateway, err.Error())
@@ -616,66 +672,4 @@ func (a *App) handleUploadSubmit(c *gin.Context) {
 	}
 	a.flash(c, "success", "视频《"+title+"》上传成功")
 	c.Redirect(http.StatusSeeOther, "/play/"+url.PathEscape(videoFilename))
-}
-
-func (a *App) handleAvatarUpload(c *gin.Context) {
-	user, _ := a.currentUser(c)
-	profileURL := "/user/" + url.PathEscape(user.Username)
-	fail := func(status int, message string) {
-		a.redirectWithFlash(c, profileURL, "error", message)
-	}
-	if err := c.Request.ParseMultipartForm(4 << 20); err != nil {
-		if isBodyTooLarge(err) {
-			a.flash(c, "error", "头像图片不能超过 5 MB")
-		} else {
-			a.flash(c, "error", "提交的表单无效")
-		}
-		c.Redirect(http.StatusSeeOther, profileURL)
-		return
-	}
-	header, err := c.FormFile("avatar")
-	if err != nil || header == nil {
-		fail(http.StatusBadRequest, "请选择头像图片")
-		return
-	}
-	ext := imageExtension(header.Filename)
-	if ext == "" {
-		fail(http.StatusBadRequest, "头像仅支持 jpg、jpeg、png、gif、webp")
-		return
-	}
-	if header.Size <= 0 || header.Size > MaxAvatarSize {
-		fail(http.StatusBadRequest, "头像图片不能为空且不能超过 5 MB")
-		return
-	}
-	file, err := header.Open()
-	if err != nil {
-		fail(http.StatusBadRequest, "无法读取头像文件")
-		return
-	}
-	defer file.Close()
-	if err := validateImageFile(file, ext); err != nil {
-		fail(http.StatusBadRequest, "头像"+err.Error())
-		return
-	}
-	suffix, err := randomHex(4)
-	if err != nil {
-		fail(http.StatusInternalServerError, "生成文件名失败")
-		return
-	}
-	filename := fmt.Sprintf("a_%d_%s.%s", time.Now().UnixNano(), suffix, ext)
-	if _, err := saveLocalFromReader(file, filepath.Join(a.cfg.AvatarDir, filename), MaxAvatarSize); err != nil {
-		log.Printf("保存头像失败: %v", err)
-		fail(http.StatusInternalServerError, "保存头像失败")
-		return
-	}
-	old, err := a.store.UpdateAvatar(user.ID, filename)
-	if err != nil {
-		_ = os.Remove(filepath.Join(a.cfg.AvatarDir, filename))
-		fail(http.StatusInternalServerError, "更新头像失败")
-		return
-	}
-	if old != "" && old != filename && safeLocalName(old) {
-		_ = os.Remove(filepath.Join(a.cfg.AvatarDir, old))
-	}
-	a.redirectWithFlash(c, profileURL, "success", "头像已更新")
 }

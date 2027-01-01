@@ -25,8 +25,10 @@ type webdavClient struct {
 func newWebDAVClient(cfg WebDAVConfig) *webdavClient {
 	cfg.Normalize()
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = 30 * time.Second
+	transport.ResponseHeaderTimeout = 60 * time.Second
 	transport.ExpectContinueTimeout = 2 * time.Second
+	transport.DisableCompression = true
+	transport.MaxIdleConnsPerHost = 16
 	client := &http.Client{
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -39,13 +41,51 @@ func newWebDAVClient(cfg WebDAVConfig) *webdavClient {
 			if req.URL.User != nil {
 				return errors.New("WebDAV 重定向包含凭据")
 			}
-			if len(via) > 0 && req.URL.Host != via[0].URL.Host {
-				return errors.New("WebDAV 重定向到了其他主机")
+			if len(via) > 0 {
+				previous := via[len(via)-1]
+				if previous.URL.Scheme == "https" && req.URL.Scheme != "https" {
+					return errors.New("WebDAV 重定向不允许从 HTTPS 降级到 HTTP")
+				}
+				first := via[0]
+				if first.Method != http.MethodGet && first.Method != http.MethodHead && req.Method != first.Method {
+					return errors.New("WebDAV 重定向会改变请求方法")
+				}
+				if req.URL.Host != previous.URL.Host {
+					// Redirects may point at a CDN or download host. Never leak
+					// the WebDAV credentials to that different host.
+					req.Header.Del("Authorization")
+					req.Header.Del("Cookie")
+					req.Header.Del("Proxy-Authorization")
+				}
 			}
 			return nil
 		},
 	}
 	return &webdavClient{cfg: cfg, http: client}
+}
+
+func (c *webdavClient) closeIdleConnections() {
+	if c != nil && c.http != nil {
+		c.http.CloseIdleConnections()
+	}
+}
+
+// webdavFor reuses one HTTP client (and its connection pool) per WebDAV
+// configuration. A separate transport for every media range request would
+// otherwise leak idle upstream connections under video playback.
+func (a *App) webdavFor(cfg WebDAVConfig) *webdavClient {
+	cfg.Normalize()
+	a.webdavMu.Lock()
+	defer a.webdavMu.Unlock()
+	if a.webdavClient != nil && a.webdavConfig == cfg {
+		return a.webdavClient
+	}
+	if a.webdavClient != nil {
+		a.webdavClient.closeIdleConnections()
+	}
+	a.webdavClient = newWebDAVClient(cfg)
+	a.webdavConfig = cfg
+	return a.webdavClient
 }
 
 func escapeSegments(raw string) string {
@@ -70,6 +110,35 @@ func (c *webdavClient) collectionURL(kind string) string {
 
 func (c *webdavClient) objectURL(kind, filename string) string {
 	return c.collectionURL(kind) + "/" + url.PathEscape(filename)
+}
+
+// publicObjectURL maps an object on the WebDAV base path to the configured
+// public download prefix. It returns an empty string when direct downloads are
+// not configured, so callers fall back to FoxCM's streaming proxy.
+func (c *webdavClient) publicObjectURL(kind, filename, stored string) string {
+	prefix := strings.TrimRight(strings.TrimSpace(c.cfg.PublicURL), "/")
+	if prefix == "" {
+		return ""
+	}
+	targetURL, targetErr := url.Parse(c.resolveObjectURL(kind, filename, stored))
+	baseURL, baseErr := url.Parse(c.base())
+	if targetErr == nil && baseErr == nil {
+		targetPath := targetURL.EscapedPath()
+		basePath := strings.TrimSuffix(baseURL.EscapedPath(), "/")
+		relative := ""
+		if basePath == "" {
+			if strings.HasPrefix(targetPath, "/") {
+				relative = strings.TrimPrefix(targetPath, "/")
+			}
+		} else if strings.HasPrefix(targetPath, basePath+"/") {
+			relative = strings.TrimPrefix(targetPath, basePath+"/")
+		}
+		if relative != "" {
+			return prefix + "/" + relative
+		}
+	}
+	relative := escapeSegments(strings.Trim(c.cfg.Root, "/")) + "/" + kind + "/" + url.PathEscape(filename)
+	return prefix + "/" + relative
 }
 
 // resolveObjectURL prefers the absolute URL recorded when the object was
@@ -238,16 +307,19 @@ func (c *webdavClient) Delete(ctx context.Context, kind, filename, stored string
 	return webdavStatusError("删除", resp.StatusCode)
 }
 
-// Open issues a GET/HEAD for a media object, optionally forwarding a Range
-// header. The caller must close the response body.
-func (c *webdavClient) Open(ctx context.Context, method, kind, filename, stored, rangeHeader string) (*http.Response, error) {
+// Open issues a GET/HEAD for a media object, forwarding only the conditional
+// and range headers needed for streaming playback. The caller must close the
+// response body.
+func (c *webdavClient) Open(ctx context.Context, method, kind, filename, stored string, headers http.Header) (*http.Response, error) {
 	target := c.resolveObjectURL(kind, filename, stored)
 	req, err := c.newRequest(ctx, method, target, nil, 0, "")
 	if err != nil {
 		return nil, err
 	}
-	if rangeHeader != "" {
-		req.Header.Set("Range", rangeHeader)
+	for _, key := range []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since"} {
+		if value := headers.Get(key); value != "" {
+			req.Header.Set(key, value)
+		}
 	}
 	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := c.http.Do(req)

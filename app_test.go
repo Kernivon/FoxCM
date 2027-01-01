@@ -66,8 +66,27 @@ func displayNameForEmail(email string) string {
 		return "2FA User"
 	case "oauth@example.com":
 		return "OAuth User"
+	case "chinese@example.com":
+		return "北啊呢"
 	default:
 		return "Cdifit User"
+	}
+}
+
+func cdifitIDForEmail(email string) string {
+	switch strings.ToLower(email) {
+	case "admin@example.com":
+		return "cdifit-admin-001"
+	case "user@example.com":
+		return "cdifit-user-002"
+	case "2fa@example.com":
+		return "cdifit-2fa-003"
+	case "oauth@example.com":
+		return "cdifit-oauth-004"
+	case "chinese@example.com":
+		return "aNhE"
+	default:
+		return "cdifit-user-" + strings.Split(email, "@")[0]
 	}
 }
 
@@ -77,7 +96,7 @@ func (f *fakeCdifit) sessionEnvelope(email string) map[string]any {
 		"code": 0,
 		"data": map[string]any{
 			"user": map[string]any{
-				"id":       "sub-" + strings.Split(email, "@")[0],
+				"id":       cdifitIDForEmail(email),
 				"email":    email,
 				"username": name,
 				"nickname": name,
@@ -111,7 +130,7 @@ func (f *fakeCdifit) handlePasswordToken(w http.ResponseWriter, r *http.Request)
 	switch {
 	case email == "2fa@example.com" && body.Password == "secret2fa":
 		writeJSON(w, http.StatusOK, map[string]any{"code": 203, "msg": "2FA required", "data": "2fa-session-id"})
-	case (email == "admin@example.com" || email == "user@example.com") && body.Password == "secret":
+	case (email == "admin@example.com" || email == "user@example.com" || email == "chinese@example.com") && body.Password == "secret":
 		writeJSON(w, http.StatusOK, f.sessionEnvelope(email))
 	case email == "2fa@example.com" && body.Password == "secret":
 		// A JSON object session id is accepted as well.
@@ -201,7 +220,7 @@ func (f *fakeCdifit) handleUserInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"code": 0,
 		"data": map[string]any{
-			"sub":                "sub-" + strings.Split(email, "@")[0],
+			"sub":                cdifitIDForEmail(email),
 			"name":               name,
 			"preferred_username": name,
 			"picture":            "",
@@ -482,7 +501,7 @@ func TestPasswordLoginAndTwoFactor(t *testing.T) {
 		t.Fatalf("home after login: status %d, missing display name", resp.StatusCode)
 	}
 	admin, ok := site.app.store.UserByUsername("Admin Fox")
-	if !ok || !admin.IsAdmin || admin.Email != "admin@example.com" || admin.CdifitID == "" {
+	if !ok || !admin.IsAdmin || admin.Email != "admin@example.com" || admin.ID != "cdifit-admin-001" {
 		t.Fatalf("unexpected admin user after login: %+v", admin)
 	}
 
@@ -579,13 +598,29 @@ func TestAccessControlAndAdminAPI(t *testing.T) {
 		t.Fatalf("admin overview: status %d body %s", resp.StatusCode, body)
 	}
 	admin, _ := site.app.store.UserByUsername("Admin Fox")
-	resp, body = site.adminAPI(adminClient, http.MethodPost, fmt.Sprintf("/api/admin/users/%d/role", admin.ID), map[string]any{"is_admin": false})
+	resp, body = site.adminAPI(adminClient, http.MethodPost, fmt.Sprintf("/api/admin/users/%s/role", admin.ID), map[string]any{"is_admin": false})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("demoting last admin: status %d body %s", resp.StatusCode, body)
 	}
 	resp, body = site.adminAPI(adminClient, http.MethodGet, "/api/admin/users?q=user", nil)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "user@example.com") {
 		t.Fatalf("admin users search: status %d body %s", resp.StatusCode, body)
+	}
+	// User actions address the canonical non-numeric cdifit_id, never a
+	// database row number or the display name.
+	resp, body = site.adminAPI(adminClient, http.MethodPost, "/api/admin/users/cdifit-user-002/role", map[string]any{"is_admin": true})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("promote user by cdifit_id: status %d body %s", resp.StatusCode, body)
+	}
+	if user, ok := site.app.store.UserByID("cdifit-user-002"); !ok || !user.IsAdmin {
+		t.Fatalf("promoted user not found by cdifit_id: %+v", user)
+	}
+	resp, body = site.adminAPI(adminClient, http.MethodDelete, "/api/admin/users/cdifit-user-002", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete user by cdifit_id: status %d body %s", resp.StatusCode, body)
+	}
+	if _, ok := site.app.store.UserByID("cdifit-user-002"); ok {
+		t.Fatal("deleted user still exists")
 	}
 }
 
@@ -850,7 +885,11 @@ func TestPagesRenderWithUnifiedAssets(t *testing.T) {
 	}
 	checkPage("/upload", http.StatusOK)
 	checkPage("/admin", http.StatusOK)
-	checkPage("/user/Admin%20Fox", http.StatusOK)
+	checkPage("/user/cdifit-admin-001", http.StatusOK)
+	if resp, _ := site.request(client, http.MethodGet, "/user/Admin%20Fox", nil, "", nil); resp.StatusCode != http.StatusMovedPermanently ||
+		resp.Header.Get("Location") != "/user/cdifit-admin-001" {
+		t.Fatalf("legacy username profile route: status %d location %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
 	home := checkPage("/", http.StatusOK)
 	if !strings.Contains(home, "Admin Fox") {
 		t.Fatalf("logged-in home page missing account name")

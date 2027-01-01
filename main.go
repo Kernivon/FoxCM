@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -26,13 +27,16 @@ type App struct {
 	cdifit   *CdifitClient
 	renderer *ViewRenderer
 	limiter  *loginLimiter
+
+	webdavMu     sync.Mutex
+	webdavClient *webdavClient
+	webdavConfig WebDAVConfig
 }
 
 const (
 	sessionTTL       = 7 * 24 * time.Hour
 	maxJSONBody      = 1 << 20
 	uploadBodyLimit  = MaxVideoSize + MaxCoverSize + int64(32<<20)
-	avatarBodyLimit  = MaxAvatarSize + int64(2<<20)
 	loginAttemptMax  = 10
 	loginAttemptSpan = 10 * time.Minute
 )
@@ -137,8 +141,7 @@ func (a *App) router() *gin.Engine {
 
 	r.GET("/upload", a.requireAuth(), a.handleUploadPage)
 	r.POST("/upload", a.requireAuth(), a.handleUploadSubmit)
-	r.POST("/upload_avatar", a.requireAuth(), a.handleAvatarUpload)
-	r.GET("/user/:username", a.handleProfile)
+	r.GET("/user/:id", a.handleProfile)
 
 	r.GET("/media/videos/:filename", a.handleMediaVideo)
 	r.HEAD("/media/videos/:filename", a.handleMediaVideo)
@@ -180,7 +183,10 @@ func (a *App) securityHeaders() gin.HandlerFunc {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+		// Allow direct WebDAV/CDN playback URLs and their redirect targets. Scripts
+		// and styles stay locked to this origin; video/image hosts do not gain code
+		// execution privileges from these directives.
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https: http:; media-src 'self' https: http:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
 		c.Next()
 	}
 }
@@ -195,8 +201,6 @@ func (a *App) limitBody() gin.HandlerFunc {
 		switch c.Request.URL.Path {
 		case "/upload":
 			limit = uploadBodyLimit
-		case "/upload_avatar":
-			limit = avatarBodyLimit
 		default:
 			if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
 				c.Next()
@@ -216,7 +220,7 @@ func (a *App) sessionMiddleware() gin.HandlerFunc {
 				if sess, found := a.sessions.Get(id); found {
 					c.Set("session", sess)
 					c.Set("sessionID", id)
-					if sess.UserID != 0 {
+					if sess.UserID != "" {
 						if user, ok := a.store.UserByID(sess.UserID); ok {
 							c.Set("currentUser", user)
 						} else {
@@ -332,7 +336,7 @@ func sessionFrom(c *gin.Context) (Session, bool) {
 
 func (a *App) currentUser(c *gin.Context) (User, bool) {
 	if value, exists := c.Get("currentUser"); exists {
-		if user, ok := value.(User); ok && user.ID != 0 {
+		if user, ok := value.(User); ok && user.ID != "" {
 			return user, true
 		}
 	}
@@ -371,7 +375,7 @@ func (a *App) ensureSession(c *gin.Context) Session {
 	if sess, ok := sessionFrom(c); ok {
 		return sess
 	}
-	sess, err := a.sessions.Create(0, "", "")
+	sess, err := a.sessions.Create("", "", "")
 	if err != nil {
 		log.Printf("创建会话失败: %v", err)
 		return Session{}

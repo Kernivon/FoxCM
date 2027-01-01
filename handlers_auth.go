@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
@@ -131,7 +132,11 @@ func (a *App) completeLogin(c *gin.Context, result CdifitLoginResult, next strin
 	user, err := a.store.UpsertCdifitUser(result.User, a.cfg.AdminEmails)
 	if err != nil {
 		log.Printf("保存 Cdifit 用户失败: %v", err)
-		a.loginView(c, http.StatusInternalServerError, false, "", next, "登录成功但保存用户信息失败，请稍后再试")
+		message := "登录成功但保存用户信息失败，请稍后再试"
+		if errors.Is(err, errCdifitIDMissing) || errors.Is(err, errCdifitIDConflict) {
+			message = err.Error()
+		}
+		a.loginView(c, http.StatusInternalServerError, false, "", next, message)
 		return
 	}
 	if err := a.establishLogin(c, user, result.Tokens); err != nil {
@@ -154,7 +159,7 @@ func (a *App) handleLogout(c *gin.Context) {
 		a.sessions.Destroy(sess.ID)
 	}
 	a.clearSessionCookie(c)
-	fresh, err := a.sessions.Create(0, "", "")
+	fresh, err := a.sessions.Create("", "", "")
 	if err == nil {
 		a.setSessionCookie(c, fresh.ID)
 		c.Set("session", fresh)

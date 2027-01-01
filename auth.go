@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -12,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -33,7 +36,7 @@ type Flash struct {
 // templates; the browser only receives an opaque signed session identifier.
 type Session struct {
 	ID            string
-	UserID        int
+	UserID        string
 	CSRFToken     string
 	AccessToken   string
 	RefreshToken  string
@@ -70,7 +73,7 @@ func randomToken(bytes int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-func (s *sessionStore) Create(userID int, accessToken, refreshToken string) (Session, error) {
+func (s *sessionStore) Create(userID string, accessToken, refreshToken string) (Session, error) {
 	id, err := randomToken(32)
 	if err != nil {
 		return Session{}, err
@@ -233,6 +236,11 @@ func (l *loginLimiter) reset(key string) {
 
 // ---- Cdifit client ----
 
+// CdifitUser is the normalized identity returned by Cdifit. ID is the
+// provider's opaque account identifier: an explicit cdifit_id when present,
+// otherwise the official session user.id or userinfo sub. It is never a
+// display name, email address, local row number, or a JWT claim we decode
+// ourselves.
 type CdifitUser struct {
 	ID       string
 	Email    string
@@ -313,6 +321,11 @@ type CdifitClient struct {
 	http         *http.Client
 }
 
+const (
+	cdifitRequestAttempts = 3
+	cdifitRetryBaseDelay  = 300 * time.Millisecond
+)
+
 func newCdifitClient(baseURL, clientID, clientSecret string) *CdifitClient {
 	return &CdifitClient{
 		baseURL:      strings.TrimRight(baseURL, "/"),
@@ -345,6 +358,7 @@ type cdifitTokenPayload struct {
 type cdifitSessionData struct {
 	User struct {
 		ID       flexString `json:"id"`
+		CdifitID flexString `json:"cdifit_id"`
 		Email    string     `json:"email"`
 		Nickname string     `json:"nickname"`
 		Username string     `json:"username"`
@@ -357,10 +371,24 @@ type cdifitSessionData struct {
 
 type cdifitUserInfo struct {
 	Sub               flexString `json:"sub"`
+	CdifitID          flexString `json:"cdifit_id"`
 	Name              string     `json:"name"`
 	PreferredUsername string     `json:"preferred_username"`
 	Email             string     `json:"email"`
 	Picture           string     `json:"picture"`
+}
+
+// firstCdifitID returns the first non-empty provider identifier. Cdifit's
+// documented password-login response exposes the opaque account id as
+// data.user.id, while its userinfo endpoint exposes the same id as sub.
+// Some deployments also include an explicit cdifit_id, which takes precedence.
+func firstCdifitID(candidates ...flexString) string {
+	for _, candidate := range candidates {
+		if value := strings.TrimSpace(string(candidate)); value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func (c *CdifitClient) do(ctx context.Context, method, path string, body io.Reader, contentType, bearer string) (int, []byte, error) {
@@ -375,6 +403,7 @@ func (c *CdifitClient) do(ctx context.Context, method, path string, body io.Read
 		req.Header.Set("Content-Type", contentType)
 	}
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "FoxCM/"+Version)
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
@@ -388,6 +417,65 @@ func (c *CdifitClient) do(ctx context.Context, method, path string, body io.Read
 		return resp.StatusCode, nil, fmt.Errorf("读取 Cdifit 响应失败: %w", err)
 	}
 	return resp.StatusCode, data, nil
+}
+
+// isTransientCdifitError reports whether a request failed because the
+// connection was interrupted before a complete response was received. TLS,
+// DNS and timeout errors are deliberately not retried here: they usually need
+// configuration changes and should surface immediately.
+func isTransientCdifitError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, needle := range []string{
+		"connection reset",
+		"broken pipe",
+		"connection aborted",
+		"forcibly closed",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// doRetry replays a request only when the connection was interrupted. Callers
+// must only use it for idempotent operations (such as signing in with a
+// password or fetching user info), never for one-time 2FA codes or OAuth
+// authorization codes.
+func (c *CdifitClient) doRetry(ctx context.Context, method, path string, body []byte, contentType, bearer string) (int, []byte, error) {
+	var lastErr error
+	for attempt := 1; attempt <= cdifitRequestAttempts; attempt++ {
+		var reader io.Reader
+		if body != nil {
+			reader = bytes.NewReader(body)
+		}
+		status, raw, err := c.do(ctx, method, path, reader, contentType, bearer)
+		if err == nil {
+			return status, raw, nil
+		}
+		lastErr = err
+		if attempt == cdifitRequestAttempts || ctx.Err() != nil || !isTransientCdifitError(err) {
+			break
+		}
+		log.Printf("Cdifit 连接中断，正在重试（第 %d/%d 次）: %v", attempt+1, cdifitRequestAttempts, err)
+		timer := time.NewTimer(time.Duration(attempt) * cdifitRetryBaseDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return 0, nil, lastErr
+		case <-timer.C:
+		}
+	}
+	return 0, nil, lastErr
 }
 
 func decodeEnvelope(status int, raw []byte) (cdifitEnvelope, error) {
@@ -413,11 +501,18 @@ func decodeEnvelope(status int, raw []byte) (cdifitEnvelope, error) {
 }
 
 func (c *CdifitClient) postJSON(ctx context.Context, path string, payload any, bearer string) (int, []byte, error) {
+	return c.postJSONWithRetry(ctx, path, payload, bearer, 1)
+}
+
+func (c *CdifitClient) postJSONWithRetry(ctx context.Context, path string, payload any, bearer string, attempts int) (int, []byte, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return 0, nil, err
 	}
-	return c.do(ctx, http.MethodPost, path, strings.NewReader(string(body)), "application/json", bearer)
+	if attempts <= 1 {
+		return c.do(ctx, http.MethodPost, path, bytes.NewReader(body), "application/json", bearer)
+	}
+	return c.doRetry(ctx, http.MethodPost, path, body, "application/json", bearer)
 }
 
 func (c *CdifitClient) sessionFromData(raw json.RawMessage) (CdifitLoginResult, error) {
@@ -434,7 +529,7 @@ func (c *CdifitClient) sessionFromData(raw json.RawMessage) (CdifitLoginResult, 
 		return CdifitLoginResult{}, &CdifitError{Code: 500, Message: "Cdifit 未返回访问令牌"}
 	}
 	user := CdifitUser{
-		ID:       string(data.User.ID),
+		ID:       firstCdifitID(data.User.CdifitID, data.User.ID),
 		Email:    strings.TrimSpace(data.User.Email),
 		Username: strings.TrimSpace(data.User.Username),
 		Avatar:   data.User.Avatar,
@@ -448,7 +543,7 @@ func (c *CdifitClient) sessionFromData(raw json.RawMessage) (CdifitLoginResult, 
 // enrichUser fills profile fields from the userinfo endpoint, falling back to
 // the data embedded in the token response when that endpoint is unavailable.
 func (c *CdifitClient) enrichUser(ctx context.Context, result CdifitLoginResult) CdifitLoginResult {
-	status, raw, err := c.do(ctx, http.MethodPost, "/api/v4/session/oauth/userinfo", nil, "", result.Tokens.AccessToken)
+	status, raw, err := c.doRetry(ctx, http.MethodPost, "/api/v4/session/oauth/userinfo", nil, "", result.Tokens.AccessToken)
 	if err != nil || status < 200 || status >= 300 || len(raw) == 0 {
 		return result
 	}
@@ -470,8 +565,14 @@ func (c *CdifitClient) enrichUser(ctx context.Context, result CdifitLoginResult)
 			}
 		}
 	}
-	if result.User.ID == "" && info.Sub != "" {
-		result.User.ID = string(info.Sub)
+	// The documented userinfo id is sub. Keep a session-provided identifier
+	// when present, and fill it from userinfo for OAuth logins (whose token
+	// exchange returns no user object). Never fall back to a display name or
+	// email address.
+	if explicit := strings.TrimSpace(string(info.CdifitID)); explicit != "" {
+		result.User.ID = explicit
+	} else if result.User.ID == "" {
+		result.User.ID = strings.TrimSpace(string(info.Sub))
 	}
 	if result.User.Email == "" {
 		result.User.Email = strings.TrimSpace(info.Email)
@@ -488,12 +589,13 @@ func (c *CdifitClient) enrichUser(ctx context.Context, result CdifitLoginResult)
 }
 
 func (c *CdifitClient) Login(ctx context.Context, email, password string) (CdifitLoginResult, error) {
-	status, raw, err := c.postJSON(ctx, "/api/v4/session/token", map[string]string{
+	status, raw, err := c.postJSONWithRetry(ctx, "/api/v4/session/token", map[string]string{
 		"email":    email,
 		"password": password,
-	}, "")
+	}, "", cdifitRequestAttempts)
 	if err != nil {
-		return CdifitLoginResult{}, &CdifitError{Code: 0, Message: err.Error()}
+		log.Printf("Cdifit 密码登录请求失败: %v", err)
+		return CdifitLoginResult{}, &CdifitError{Code: 0, Message: "无法连接 Cdifit 服务，请检查服务器网络或代理设置后重试"}
 	}
 	// A successful password check that still needs 2FA is reported with
 	// HTTP 200 and code 203. decodeEnvelope treats any non-zero code as an
@@ -529,8 +631,8 @@ func (c *CdifitClient) Login(ctx context.Context, email, password string) (Cdifi
 		return CdifitLoginResult{}, err
 	}
 	result = c.enrichUser(ctx, result)
-	if result.User.Email == "" && result.User.ID == "" {
-		return CdifitLoginResult{}, &CdifitError{Code: 500, Message: "Cdifit 未返回有效的用户信息"}
+	if strings.TrimSpace(result.User.ID) == "" {
+		return CdifitLoginResult{}, &CdifitError{Code: 500, Message: "Cdifit 未返回用户标识"}
 	}
 	return result, nil
 }
@@ -541,7 +643,8 @@ func (c *CdifitClient) Verify2FA(ctx context.Context, twoFASession, code string)
 		"code":    code,
 	}, "")
 	if err != nil {
-		return CdifitLoginResult{}, &CdifitError{Code: 0, Message: err.Error()}
+		log.Printf("Cdifit 两步验证请求失败: %v", err)
+		return CdifitLoginResult{}, &CdifitError{Code: 0, Message: "无法连接 Cdifit 服务，请检查服务器网络或代理设置后重试"}
 	}
 	env, err := decodeEnvelope(status, raw)
 	if err != nil {
@@ -555,8 +658,8 @@ func (c *CdifitClient) Verify2FA(ctx context.Context, twoFASession, code string)
 		return CdifitLoginResult{}, err
 	}
 	result = c.enrichUser(ctx, result)
-	if result.User.Email == "" && result.User.ID == "" {
-		return CdifitLoginResult{}, &CdifitError{Code: 500, Message: "Cdifit 未返回有效的用户信息"}
+	if strings.TrimSpace(result.User.ID) == "" {
+		return CdifitLoginResult{}, &CdifitError{Code: 500, Message: "Cdifit 未返回用户标识"}
 	}
 	return result, nil
 }
@@ -634,7 +737,7 @@ func (c *CdifitClient) ExchangeOAuthCode(ctx context.Context, code, verifier, re
 }
 
 func (c *CdifitClient) UserInfo(ctx context.Context, accessToken string) (CdifitUser, error) {
-	status, raw, err := c.do(ctx, http.MethodPost, "/api/v4/session/oauth/userinfo", nil, "", accessToken)
+	status, raw, err := c.doRetry(ctx, http.MethodPost, "/api/v4/session/oauth/userinfo", nil, "", accessToken)
 	if err != nil {
 		return CdifitUser{}, err
 	}
@@ -660,7 +763,7 @@ func (c *CdifitClient) UserInfo(ctx context.Context, accessToken string) (Cdifit
 		}
 	}
 	user := CdifitUser{
-		ID:       string(info.Sub),
+		ID:       firstCdifitID(info.CdifitID, info.Sub),
 		Email:    strings.TrimSpace(info.Email),
 		Username: strings.TrimSpace(info.PreferredUsername),
 		Avatar:   info.Picture,
@@ -668,8 +771,8 @@ func (c *CdifitClient) UserInfo(ctx context.Context, accessToken string) (Cdifit
 	if user.Username == "" {
 		user.Username = strings.TrimSpace(info.Name)
 	}
-	if user.Email == "" && user.ID == "" {
-		return CdifitUser{}, &CdifitError{Code: 500, Message: "Cdifit 未返回有效的用户信息"}
+	if user.ID == "" {
+		return CdifitUser{}, &CdifitError{Code: 500, Message: "Cdifit 未返回用户标识"}
 	}
 	return user, nil
 }

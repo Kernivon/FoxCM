@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/url"
 	"strings"
 )
@@ -34,48 +36,113 @@ var allowedImageExt = map[string]string{
 // User is a local profile linked to a Cdifit account. Passwords are never
 // stored locally; authentication always happens against Cdifit.
 type User struct {
-	ID         int    `json:"id"`
+	// ID is Cdifit's immutable cdifit_id. It is the canonical local identity
+	// for profiles, sessions, ownership and likes; username is display-only.
+	ID         string `json:"id"`
 	Username   string `json:"username"`
 	Email      string `json:"email,omitempty"`
-	CdifitID   string `json:"cdifit_id,omitempty"`
 	IsAdmin    bool   `json:"is_admin"`
 	AvatarFile string `json:"avatar_filename"`
+	AvatarURL  string `json:"avatar_url,omitempty"`
 	CreatedAt  string `json:"created_at"`
 	LastLogin  string `json:"last_login"`
+
+	legacyNumericID string
+	legacyFormat    bool
 }
 
 func (u User) AvatarURLPath() string {
-	if u.AvatarFile == "" {
+	return sanitizeAvatarURL(u.AvatarURL)
+}
+
+// UnmarshalJSON reads both the old numeric profile format (id + cdifit_id)
+// and the current format where id itself is cdifit_id. Old numeric references
+// receive a temporary "legacy-<number>" identity that Store.Load maps to the
+// owning account's canonical cdifit_id.
+func (u *User) UnmarshalJSON(data []byte) error {
+	type userAlias User
+	aux := struct {
+		*userAlias
+		ID       json.RawMessage `json:"id"`
+		CdifitID string          `json:"cdifit_id"`
+	}{userAlias: (*userAlias)(u)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	id, legacyNumeric := storedUserID(aux.ID, aux.CdifitID)
+	u.ID = id
+	u.legacyNumericID = legacyNumeric
+	u.legacyFormat = legacyNumeric != "" || strings.TrimSpace(aux.CdifitID) != ""
+	return nil
+}
+
+func storedUserID(raw json.RawMessage, cdifitID string) (id, legacyNumeric string) {
+	canonical := strings.TrimSpace(cdifitID)
+	raw = bytes.TrimSpace(raw)
+	var legacy string
+	isNumber := false
+	if len(raw) > 0 && raw[0] == '"' {
+		_ = json.Unmarshal(raw, &legacy)
+		legacy = strings.TrimSpace(legacy)
+	} else if len(raw) > 0 && string(raw) != "null" {
+		var number json.Number
+		if json.Unmarshal(raw, &number) == nil {
+			legacy = strings.TrimSpace(number.String())
+			isNumber = true
+		}
+	}
+	if isNumber && legacy != "" && legacy != "0" {
+		legacyNumeric = "legacy-" + legacy
+	}
+	if canonical == "" {
+		if isNumber {
+			canonical = legacyNumeric
+		} else {
+			canonical = legacy
+		}
+	}
+	return canonical, legacyNumeric
+}
+
+// sanitizeAvatarURL keeps only remote http(s) image addresses. Avatars are
+// supplied by Cdifit and are never uploaded to FoxCM.
+func sanitizeAvatarURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 2048 {
 		return ""
 	}
-	return "/media/avatars/" + url.PathEscape(u.AvatarFile)
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return u.String()
 }
 
 type Video struct {
-	VideoFilename    string `json:"video_filename"`
-	CoverFilename    string `json:"cover_filename"`
-	Title            string `json:"title"`
-	Description      string `json:"description"`
-	Uploader         string `json:"uploader"`
-	UploadTime       string `json:"upload_time"`
-	UserID           int    `json:"user_id"`
-	PlayCount        int    `json:"play_count"`
-	LikeCount        int    `json:"like_count"`
-	CommentCount     int    `json:"comment_count"`
-	ViewsPerDay      int    `json:"views_per_day"`
-	VideoStorageType string `json:"video_storage_type"`
-	VideoURL         string `json:"video_url"`
-	CoverStorageType string `json:"cover_storage_type"`
-	CoverURL         string `json:"cover_url"`
-	VideoSize        int64  `json:"video_size,omitempty"`
-	CoverSize        int64  `json:"cover_size,omitempty"`
-	CreatedAt        string `json:"created_at"`
-	UpdatedAt        string `json:"updated_at"`
-	Category         string `json:"category"`
-	LikedBy          []int  `json:"liked_by,omitempty"`
+	VideoFilename    string   `json:"video_filename"`
+	CoverFilename    string   `json:"cover_filename"`
+	Title            string   `json:"title"`
+	Description      string   `json:"description"`
+	Uploader         string   `json:"uploader"`
+	UploadTime       string   `json:"upload_time"`
+	UserID           string   `json:"user_id"`
+	PlayCount        int      `json:"play_count"`
+	LikeCount        int      `json:"like_count"`
+	CommentCount     int      `json:"comment_count"`
+	ViewsPerDay      int      `json:"views_per_day"`
+	VideoStorageType string   `json:"video_storage_type"`
+	VideoURL         string   `json:"video_url"`
+	CoverStorageType string   `json:"cover_storage_type"`
+	CoverURL         string   `json:"cover_url"`
+	VideoSize        int64    `json:"video_size,omitempty"`
+	CoverSize        int64    `json:"cover_size,omitempty"`
+	CreatedAt        string   `json:"created_at"`
+	UpdatedAt        string   `json:"updated_at"`
+	Category         string   `json:"category"`
+	LikedBy          []string `json:"liked_by,omitempty"`
 }
 
-func (v Video) IsLikedBy(userID int) bool {
+func (v Video) IsLikedBy(userID string) bool {
 	for _, id := range v.LikedBy {
 		if id == userID {
 			return true
@@ -92,28 +159,46 @@ func (v Video) PlayURL() string { return "/play/" + url.PathEscape(v.VideoFilena
 
 func (v Video) Copy() Video {
 	out := v
-	out.LikedBy = append([]int(nil), v.LikedBy...)
+	out.LikedBy = append([]string(nil), v.LikedBy...)
 	return out
 }
 
+// UnmarshalJSON also accepts legacy numeric user references. Store.Load
+// rewrites those references to the canonical cdifit_id.
+func (v *Video) UnmarshalJSON(data []byte) error {
+	type videoAlias Video
+	aux := struct {
+		*videoAlias
+		UserID  json.RawMessage   `json:"user_id"`
+		LikedBy []json.RawMessage `json:"liked_by"`
+	}{videoAlias: (*videoAlias)(v)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	v.UserID = storedUserReference(aux.UserID)
+	v.LikedBy = storedUserReferences(aux.LikedBy)
+	return nil
+}
+
 type Comment struct {
-	ID        int    `json:"id"`
-	VideoID   string `json:"video_filename"`
-	UserID    int    `json:"user_id"`
-	Username  string `json:"username"`
-	Text      string `json:"comment_text"`
-	CreatedAt string `json:"comment_time"`
-	Likes     int    `json:"likes"`
-	LikedBy   []int  `json:"liked_by"`
+	ID        int      `json:"id"`
+	VideoID   string   `json:"video_filename"`
+	UserID    string   `json:"user_id"`
+	Username  string   `json:"username"`
+	Text      string   `json:"comment_text"`
+	CreatedAt string   `json:"comment_time"`
+	Likes     int      `json:"likes"`
+	LikedBy   []string `json:"liked_by"`
+	AvatarURL string   `json:"-"`
 }
 
 func (c Comment) Copy() Comment {
 	out := c
-	out.LikedBy = append([]int(nil), c.LikedBy...)
+	out.LikedBy = append([]string(nil), c.LikedBy...)
 	return out
 }
 
-func (c Comment) IsLikedBy(userID int) bool {
+func (c Comment) IsLikedBy(userID string) bool {
 	for _, id := range c.LikedBy {
 		if id == userID {
 			return true
@@ -122,14 +207,63 @@ func (c Comment) IsLikedBy(userID int) bool {
 	return false
 }
 
+func (c *Comment) UnmarshalJSON(data []byte) error {
+	type commentAlias Comment
+	aux := struct {
+		*commentAlias
+		UserID  json.RawMessage   `json:"user_id"`
+		LikedBy []json.RawMessage `json:"liked_by"`
+	}{commentAlias: (*commentAlias)(c)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	c.UserID = storedUserReference(aux.UserID)
+	c.LikedBy = storedUserReferences(aux.LikedBy)
+	return nil
+}
+
+func storedUserReference(raw json.RawMessage) string {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	if raw[0] == '"' {
+		var id string
+		if json.Unmarshal(raw, &id) == nil {
+			return strings.TrimSpace(id)
+		}
+		return ""
+	}
+	var number json.Number
+	if json.Unmarshal(raw, &number) == nil {
+		id := strings.TrimSpace(number.String())
+		if id == "" || id == "0" {
+			return ""
+		}
+		return "legacy-" + id
+	}
+	return ""
+}
+
+func storedUserReferences(raw []json.RawMessage) []string {
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if id := storedUserReference(item); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // WebDAVConfig is shared by videos and covers. Files are written to
 // <url>/<root>/videos and <url>/<root>/covers.
 type WebDAVConfig struct {
-	Enabled  bool   `json:"enabled"`
-	URL      string `json:"url"`
-	Username string `json:"username"`
-	Password string `json:"password,omitempty"`
-	Root     string `json:"root"`
+	Enabled   bool   `json:"enabled"`
+	URL       string `json:"url"`
+	Username  string `json:"username"`
+	Password  string `json:"password,omitempty"`
+	Root      string `json:"root"`
+	PublicURL string `json:"public_url,omitempty"`
 }
 
 // Normalize trims user input and applies safe defaults.
@@ -137,6 +271,7 @@ func (c *WebDAVConfig) Normalize() {
 	c.URL = strings.TrimSpace(c.URL)
 	c.Username = strings.TrimSpace(c.Username)
 	c.Root = strings.Trim(strings.TrimSpace(c.Root), "/")
+	c.PublicURL = strings.TrimRight(strings.TrimSpace(c.PublicURL), "/")
 	if c.Root == "" {
 		c.Root = DefaultWebDAVRoot
 	}
@@ -163,7 +298,30 @@ func (c WebDAVConfig) Validate() error {
 			return errInvalidWebDAVURL
 		}
 	}
+	if c.PublicURL != "" {
+		if strings.ContainsAny(c.PublicURL, " \t\r\n\\") {
+			return errInvalidWebDAVURL
+		}
+		p, err := url.Parse(c.PublicURL)
+		if err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" || p.User != nil || p.RawQuery != "" || p.Fragment != "" {
+			return errInvalidWebDAVURL
+		}
+	}
 	return nil
+}
+
+// publicMediaOrigin returns the origin that must be allowed in CSP media-src
+// when WebDAV objects are played through their direct download links.
+func publicMediaOrigin(cfg WebDAVConfig) string {
+	raw := strings.TrimSpace(cfg.PublicURL)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 type SystemConfig struct {
