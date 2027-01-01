@@ -353,6 +353,7 @@ func (a *App) renderUpload(c *gin.Context, status int, errMsg, title, descriptio
 		"FormCategory":    category,
 		"MaxVideoBytes":   MaxVideoSize,
 		"MaxCoverBytes":   MaxCoverSize,
+		"FFmpegAvailable": a.ffmpegAvailable(),
 	})
 }
 

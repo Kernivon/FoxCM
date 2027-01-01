@@ -165,23 +165,31 @@ func (a *App) newPendingUpload(user User, title, description, category string, c
 	if err := validateUploadMetadata(title, description, category); err != nil {
 		return nil, err
 	}
+	var (
+		coverExt  string
+		coverFile multipart.File
+		err       error
+	)
 	if coverHeader == nil {
-		return nil, newUploadError(http.StatusBadRequest, "请先选择视频封面图片")
-	}
-	coverExt := imageExtension(coverHeader.Filename)
-	if coverExt == "" {
-		return nil, newUploadError(http.StatusBadRequest, "不支持的封面格式，仅支持 jpg、jpeg、png、gif、webp")
-	}
-	if coverHeader.Size <= 0 || coverHeader.Size > MaxCoverSize {
-		return nil, newUploadError(http.StatusBadRequest, "封面文件为空或超过 10 MB 限制")
-	}
-	coverFile, err := coverHeader.Open()
-	if err != nil {
-		return nil, newUploadError(http.StatusBadRequest, "无法读取上传的封面")
-	}
-	defer coverFile.Close()
-	if err := validateImageFile(coverFile, coverExt); err != nil {
-		return nil, newUploadError(http.StatusBadRequest, "封面"+err.Error())
+		if !a.ffmpegAvailable() {
+			return nil, newUploadError(http.StatusBadRequest, "当前服务器未检测到 FFmpeg，必须上传视频封面图片")
+		}
+	} else {
+		coverExt = imageExtension(coverHeader.Filename)
+		if coverExt == "" {
+			return nil, newUploadError(http.StatusBadRequest, "不支持的封面格式，仅支持 jpg、jpeg、png、gif、webp")
+		}
+		if coverHeader.Size <= 0 || coverHeader.Size > MaxCoverSize {
+			return nil, newUploadError(http.StatusBadRequest, "封面文件为空或超过 10 MB 限制")
+		}
+		coverFile, err = coverHeader.Open()
+		if err != nil {
+			return nil, newUploadError(http.StatusBadRequest, "无法读取上传的封面")
+		}
+		defer coverFile.Close()
+		if err := validateImageFile(coverFile, coverExt); err != nil {
+			return nil, newUploadError(http.StatusBadRequest, "封面"+err.Error())
+		}
 	}
 	uuid, err := newUUIDv4()
 	if err != nil {
@@ -199,28 +207,29 @@ func (a *App) newPendingUpload(user User, title, description, category string, c
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, newUploadError(http.StatusInternalServerError, "创建上传目录失败")
 	}
-	coverFilename := uuid + "_cover." + coverExt
-	coverPath := filepath.Join(dir, "cover."+coverExt)
-	written, err := saveLocalFromReader(coverFile, coverPath, MaxCoverSize)
-	if err != nil {
-		_ = os.RemoveAll(dir)
-		log.Printf("保存上传封面失败: %v", err)
-		return nil, newUploadError(http.StatusInternalServerError, "保存封面文件失败，请稍后重试")
+	p := &pendingUpload{
+		ID:          uploadID,
+		FCVID:       fcvID,
+		UUID:        uuid,
+		UserID:      user.ID,
+		Title:       title,
+		Description: description,
+		Category:    category,
+		CreatedAt:   time.Now(),
 	}
-	return &pendingUpload{
-		ID:            uploadID,
-		FCVID:         fcvID,
-		UUID:          uuid,
-		UserID:        user.ID,
-		Title:         title,
-		Description:   description,
-		Category:      category,
-		CreatedAt:     time.Now(),
-		CoverFilename: coverFilename,
-		CoverExt:      coverExt,
-		CoverPath:     coverPath,
-		CoverSize:     written,
-	}, nil
+	if coverHeader != nil {
+		p.CoverFilename = uuid + "_cover." + coverExt
+		p.CoverPath = filepath.Join(dir, "cover."+coverExt)
+		p.CoverExt = coverExt
+		written, err := saveLocalFromReader(coverFile, p.CoverPath, MaxCoverSize)
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			log.Printf("保存上传封面失败: %v", err)
+			return nil, newUploadError(http.StatusInternalServerError, "保存封面文件失败，请稍后重试")
+		}
+		p.CoverSize = written
+	}
+	return p, nil
 }
 
 func (a *App) stageUploadVideo(p *pendingUpload, videoHeader *multipart.FileHeader) error {
@@ -299,7 +308,15 @@ func placeLocalFile(src, dst string) error {
 // It publishes the cover before the video; on failure any already-written
 // object is rolled back. The metadata record is added last.
 func (a *App) finalizeUpload(ctx context.Context, p *pendingUpload) (Video, error) {
-	if p.CoverPath == "" || p.VideoPath == "" || p.VideoFilename == "" || p.CoverFilename == "" {
+	if p.VideoPath == "" || p.VideoFilename == "" {
+		return Video{}, newUploadError(http.StatusBadRequest, "上传文件尚未准备完成")
+	}
+	if p.CoverPath == "" {
+		if err := a.generateUploadCover(ctx, p); err != nil {
+			return Video{}, err
+		}
+	}
+	if p.CoverPath == "" || p.CoverFilename == "" {
 		return Video{}, newUploadError(http.StatusBadRequest, "上传文件尚未准备完成")
 	}
 	cfg := a.store.Config().WebDAV

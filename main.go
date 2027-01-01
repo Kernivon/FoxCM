@@ -35,6 +35,9 @@ type App struct {
 
 	uploadsMu sync.Mutex
 	uploads   map[string]*pendingUpload
+
+	ffmpegLookPath func(string) (string, error)
+	ffmpegRun      func(context.Context, string, ...string) error
 }
 
 const (
@@ -66,13 +69,15 @@ func newApp(cfg AppConfig) (*App, error) {
 		return nil, err
 	}
 	app := &App{
-		cfg:      cfg,
-		store:    store,
-		sessions: newSessionStore(sessionTTL),
-		cdifit:   newCdifitClient(cfg.CdifitBaseURL, cfg.CdifitClientID, cfg.CdifitClientSecret),
-		renderer: renderer,
-		limiter:  newLoginLimiter(loginAttemptMax, loginAttemptSpan),
-		uploads:  map[string]*pendingUpload{},
+		cfg:            cfg,
+		store:          store,
+		sessions:       newSessionStore(sessionTTL),
+		cdifit:         newCdifitClient(cfg.CdifitBaseURL, cfg.CdifitClientID, cfg.CdifitClientSecret),
+		renderer:       renderer,
+		limiter:        newLoginLimiter(loginAttemptMax, loginAttemptSpan),
+		uploads:        map[string]*pendingUpload{},
+		ffmpegLookPath: lookupFFmpeg,
+		ffmpegRun:      runFFmpegCommand,
 	}
 	app.pruneUploadSessions()
 	return app, nil
