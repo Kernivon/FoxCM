@@ -1,0 +1,110 @@
+package main
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+func (a *App) handleAPIPlay(c *gin.Context) {
+	video, err := a.store.RecordPlay(c.Param("filename"))
+	if err != nil {
+		apiError(c, http.StatusNotFound, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"play_count":    video.PlayCount,
+		"views_per_day": video.ViewsPerDay,
+	})
+}
+
+func (a *App) handleAPIToggleVideoLike(c *gin.Context) {
+	user, _ := a.currentUser(c)
+	count, liked, err := a.store.ToggleVideoLike(c.Param("filename"), user.ID)
+	if err != nil {
+		apiError(c, http.StatusNotFound, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"like_count": count, "liked": liked})
+}
+
+type commentPayload struct {
+	Text    string `json:"comment_text"`
+	TextAlt string `json:"text"`
+}
+
+func (a *App) handleAPIAddComment(c *gin.Context) {
+	user, _ := a.currentUser(c)
+	var payload commentPayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		apiError(c, http.StatusBadRequest, "评论内容格式不正确")
+		return
+	}
+	text := strings.TrimSpace(payload.Text)
+	if text == "" {
+		text = strings.TrimSpace(payload.TextAlt)
+	}
+	if text == "" || runeLen(text) > 500 {
+		apiError(c, http.StatusBadRequest, "评论不能为空且不能超过 500 个字符")
+		return
+	}
+	comment, err := a.store.AddComment(c.Param("filename"), user, text)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if err == errNotFound {
+			status = http.StatusNotFound
+		}
+		apiError(c, status, err.Error())
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"id": comment.ID})
+}
+
+func (a *App) handleAPIDeleteComment(c *gin.Context) {
+	user, _ := a.currentUser(c)
+	filename := c.Param("filename")
+	commentID, err := strconv.Atoi(c.Param("id"))
+	if err != nil || commentID <= 0 {
+		apiError(c, http.StatusBadRequest, "评论编号无效")
+		return
+	}
+	found := false
+	ownerID := 0
+	for _, comment := range a.store.CommentsForVideo(filename) {
+		if comment.ID == commentID {
+			found = true
+			ownerID = comment.UserID
+			break
+		}
+	}
+	if !found {
+		apiError(c, http.StatusNotFound, errNotFound.Error())
+		return
+	}
+	if ownerID != user.ID && !user.IsAdmin {
+		apiError(c, http.StatusForbidden, "只能删除自己的评论")
+		return
+	}
+	if _, err := a.store.DeleteComment(filename, commentID); err != nil {
+		apiError(c, http.StatusNotFound, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"deleted": true})
+}
+
+func (a *App) handleAPIToggleCommentLike(c *gin.Context) {
+	user, _ := a.currentUser(c)
+	commentID, err := strconv.Atoi(c.Param("id"))
+	if err != nil || commentID <= 0 {
+		apiError(c, http.StatusBadRequest, "评论编号无效")
+		return
+	}
+	comment, err := a.store.ToggleCommentLike(c.Param("filename"), commentID, user.ID)
+	if err != nil {
+		apiError(c, http.StatusNotFound, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"likes": comment.Likes, "liked": comment.IsLikedBy(user.ID)})
+}
