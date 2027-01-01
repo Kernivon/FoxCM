@@ -64,6 +64,12 @@ Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2F
 
 如果 WebDAV 服务提供公开下载地址，可同时填写 **公开下载前缀（可选）**，例如 `https://pan.example.com/dav`。FoxCM 会用“公开下载前缀 + 存储根目录 + `/videos/文件名`”生成视频直链；播放时浏览器首先直接访问该链接，不消耗站点中转带宽。直链 404/403/网络失败或未配置公开下载前缀时，播放器自动回退到 `/media/videos/:filename` 服务端代理。直链必须允许浏览器匿名访问；可选项只作用于播放，不会改变上传或删除地址。
 
+### 上传与播放
+
+登录后进入 `/upload`，填写标题、分类和简介并选择封面与视频。封面会先上传到 `covers/<UUID>.<扩展名>`，视频随后上传到 `videos/<UUID>.<扩展名>`，页面实时显示各阶段进度，完成前可取消并清理临时文件。作品记录额外生成形如 `FCV-<12 位十六进制>` 的公开视频 ID，播放页地址为 `/play/FCV-...`；实际媒体文件仍使用 UUID 命名，避免泄露原始文件名。
+
+播放页使用 ArtPlayer，并优先请求 WebDAV 公开下载直链；移动端会自动收起画中画、截图、翻转、宽高比和网页全屏等次要菜单，保留播放、音量、设置与全屏，避免控件在窄屏上溢出。Cdifit 头像由浏览器直接加载 Cdifit 的 `/api/v4/user/avatar/{user_id}` 接口；如果头像加载失败，会显示用户名首字母占位。
+
 上传时 FoxCM 会：
 
 1. 将视频/封面先落到临时文件并完成扩展名、内容类型与大小校验；
@@ -104,6 +110,7 @@ FoxCM/
 
 - 页面：`/`、`/search`、`/play/:filename`、`/user/:cdifit_id`（旧用户名链接自动跳转）、`/login`、`/login/2fa`、`/upload`、`/admin`。
 - 认证：`POST /login`、`POST /login/2fa`、`POST /logout`、`GET /auth/oauth/start`、`GET /auth/oauth/callback`（`/register` 仅跳转到登录页）。
+- 分阶段上传：`POST /api/uploads`（创建上传任务并保存封面）、`POST /api/uploads/:id/video`（上传视频文件）、`POST /upload`（发布作品）、`DELETE /api/uploads/:id`（取消并清理临时目录）。
 - 媒体：`GET/HEAD /media/videos/:filename`、`GET/HEAD /media/covers/:filename`、`GET/HEAD /media/avatars/:filename`（头像上传已停用，该路由仅兼容旧版本地头像）。
 - 互动 API：`POST /api/videos/:filename/play`、`/like`、`/comments`、`DELETE /api/videos/:filename/comments/:id`、`POST /api/videos/:filename/comments/:id/like`。
 - 后台 API：`/api/admin/overview|users|videos|comments|settings|webdav/test` 及其写操作子路由。
@@ -116,7 +123,7 @@ go vet ./...
 go run . -version
 ```
 
-测试覆盖配置文件解析与优先级、密码登录与 2FA、OAuth PKCE、Cdifit 瞬时连接中断重试、权限与 CSRF、统一 WebDAV 上传/读取 Range/删除、本地回退，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。
+测试覆盖配置文件解析与优先级、密码登录与 2FA、OAuth PKCE、Cdifit 瞬时连接中断重试、权限与 CSRF、统一 WebDAV 上传/读取 Range/删除、本地回退、分阶段上传进度与取消、UUID 文件命名、公开视频 ID、播放器直链回退，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。
 
 ## 版本与发行包
 

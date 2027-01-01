@@ -5,6 +5,20 @@
   const csrf = csrfMeta ? csrfMeta.content : '';
   const toastRoot = document.getElementById('toast-root');
 
+  function hideBrokenAvatar(image) {
+    if (image instanceof HTMLImageElement && image.classList.contains('avatar-img')) {
+      image.classList.add('is-hidden');
+    }
+  }
+
+  // Cdifit 头像直连加载失败时保留首字母占位，避免出现破图图标。
+  document.addEventListener('error', (event) => hideBrokenAvatar(event.target), true);
+  document.querySelectorAll('img.avatar-img').forEach((image) => {
+    if (image.complete && image.naturalWidth === 0) {
+      hideBrokenAvatar(image);
+    }
+  });
+
   function toast(message, type = 'info', timeout = 3800) {
     if (!toastRoot) return;
     const item = document.createElement('div');

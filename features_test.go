@@ -231,8 +231,14 @@ func TestWebDAVProxyRedirectsAndDirectPlayback(t *testing.T) {
 	if resp.Header.Get("Content-Range") == "" || resp.Header.Get("Accept-Ranges") != "bytes" || resp.Header.Get("Content-Type") != "video/mp4" {
 		t.Fatalf("proxied range headers are incomplete: %v", resp.Header)
 	}
-	if strings.Contains(resp.Header.Get("Content-Security-Policy"), "blob:") {
-		t.Fatalf("unexpected CSP")
+	csp := resp.Header.Get("Content-Security-Policy")
+	if !strings.Contains(csp, "img-src 'self' data: blob: https: http:") {
+		t.Fatalf("CSP must allow local cover previews via blob URLs: %q", csp)
+	}
+	for _, directive := range strings.Split(csp, ";") {
+		if strings.HasPrefix(strings.TrimSpace(directive), "media-src ") && strings.Contains(directive, "blob:") {
+			t.Fatalf("media-src must not include blob: %q", csp)
+		}
 	}
 
 	resp, body = site.request(client, http.MethodGet, "/play/video.mp4", nil, "", nil)

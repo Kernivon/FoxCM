@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"mime/multipart"
@@ -547,8 +546,4 @@ func (a *App) handleUploadCancel(c *gin.Context) {
 	a.removeUpload(id, p)
 	_ = os.RemoveAll(a.uploadDir(id))
 	c.JSON(http.StatusOK, gin.H{"ok": true})
-}
-
-func statusErrorMessage(status int, err error) string {
-	return fmt.Sprintf("%d %v", status, err)
 }

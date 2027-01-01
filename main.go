@@ -200,7 +200,7 @@ func (a *App) securityHeaders() gin.HandlerFunc {
 		// Allow direct WebDAV/CDN playback URLs and their redirect targets. Scripts
 		// and styles stay locked to this origin; video/image hosts do not gain code
 		// execution privileges from these directives.
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; media-src 'self' https: http:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' https: http:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
 		c.Next()
 	}
 }

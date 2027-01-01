@@ -20,6 +20,7 @@
   const playUrl = container.dataset.playUrl || '';
   const fallbackUrl = container.dataset.fallbackUrl || '';
   const brand = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim();
+  const compact = window.matchMedia('(max-width: 600px)').matches;
   let usingFallback = false;
 
   const art = new window.Artplayer({
@@ -29,17 +30,17 @@
     title: container.dataset.title || '',
     volume: 0.8,
     autoplay: false,
-    pip: true,
+    pip: !compact,
     autoSize: false,
     autoMini: true,
-    screenshot: true,
+    screenshot: !compact,
     setting: true,
     loop: false,
-    flip: true,
+    flip: !compact,
     playbackRate: true,
-    aspectRatio: true,
+    aspectRatio: !compact,
     fullscreen: true,
-    fullscreenWeb: true,
+    fullscreenWeb: !compact,
     miniProgressBar: true,
     mutex: true,
     backdrop: true,
