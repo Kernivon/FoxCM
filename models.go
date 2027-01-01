@@ -150,6 +150,7 @@ type Video struct {
 	UserID           string   `json:"user_id"`
 	PlayCount        int      `json:"play_count"`
 	LikeCount        int      `json:"like_count"`
+	FavoriteCount    int      `json:"favorite_count"`
 	CommentCount     int      `json:"comment_count"`
 	ViewsPerDay      int      `json:"views_per_day"`
 	VideoStorageType string   `json:"video_storage_type"`
@@ -162,10 +163,20 @@ type Video struct {
 	UpdatedAt        string   `json:"updated_at"`
 	Category         string   `json:"category"`
 	LikedBy          []string `json:"liked_by,omitempty"`
+	FavoritedBy      []string `json:"favorited_by,omitempty"`
 }
 
 func (v Video) IsLikedBy(userID string) bool {
 	for _, id := range v.LikedBy {
+		if id == userID {
+			return true
+		}
+	}
+	return false
+}
+
+func (v Video) IsFavoritedBy(userID string) bool {
+	for _, id := range v.FavoritedBy {
 		if id == userID {
 			return true
 		}
@@ -188,6 +199,7 @@ func (v Video) PlayURL() string { return "/play/" + url.PathEscape(v.PublicID())
 func (v Video) Copy() Video {
 	out := v
 	out.LikedBy = append([]string(nil), v.LikedBy...)
+	out.FavoritedBy = append([]string(nil), v.FavoritedBy...)
 	return out
 }
 
@@ -197,14 +209,16 @@ func (v *Video) UnmarshalJSON(data []byte) error {
 	type videoAlias Video
 	aux := struct {
 		*videoAlias
-		UserID  json.RawMessage   `json:"user_id"`
-		LikedBy []json.RawMessage `json:"liked_by"`
+		UserID      json.RawMessage   `json:"user_id"`
+		LikedBy     []json.RawMessage `json:"liked_by"`
+		FavoritedBy []json.RawMessage `json:"favorited_by"`
 	}{videoAlias: (*videoAlias)(v)}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
 	v.UserID = storedUserReference(aux.UserID)
 	v.LikedBy = storedUserReferences(aux.LikedBy)
+	v.FavoritedBy = storedUserReferences(aux.FavoritedBy)
 	return nil
 }
 
@@ -394,11 +408,12 @@ type AdminVideoRow struct {
 }
 
 type Stats struct {
-	TotalUsers    int   `json:"total_users"`
-	TotalVideos   int   `json:"total_videos"`
-	TotalComments int   `json:"total_comments"`
-	TodayUploads  int   `json:"today_uploads"`
-	TotalPlays    int   `json:"total_plays"`
-	TotalLikes    int   `json:"total_likes"`
-	TotalStorage  int64 `json:"total_storage"`
+	TotalUsers     int   `json:"total_users"`
+	TotalVideos    int   `json:"total_videos"`
+	TotalComments  int   `json:"total_comments"`
+	TodayUploads   int   `json:"today_uploads"`
+	TotalPlays     int   `json:"total_plays"`
+	TotalLikes     int   `json:"total_likes"`
+	TotalFavorites int   `json:"total_favorites"`
+	TotalStorage   int64 `json:"total_storage"`
 }

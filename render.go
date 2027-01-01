@@ -22,7 +22,8 @@ type ViewRenderer struct {
 
 var pageFiles = []string{
 	"index.html", "login.html", "play.html", "upload.html",
-	"search.html", "profile.html", "admin.html", "error.html",
+	"search.html", "profile.html", "favorites.html", "edit.html",
+	"admin.html", "error.html",
 }
 
 func templateFuncs() template.FuncMap {

@@ -30,6 +30,16 @@ func (a *App) handleAPIToggleVideoLike(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"like_count": count, "liked": liked})
 }
 
+func (a *App) handleAPIToggleVideoFavorite(c *gin.Context) {
+	user, _ := a.currentUser(c)
+	count, favorited, err := a.store.ToggleVideoFavorite(c.Param("filename"), user.ID)
+	if err != nil {
+		apiError(c, http.StatusNotFound, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"favorite_count": count, "favorited": favorited})
+}
+
 type commentPayload struct {
 	Text    string `json:"comment_text"`
 	TextAlt string `json:"text"`

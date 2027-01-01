@@ -124,10 +124,17 @@ func (a *App) handlePlay(c *gin.Context) {
 		"VideoPlayURL":      playURL,
 		"VideoFallbackURL":  fallbackURL,
 		"Liked":             logged && video.IsLikedBy(user.ID),
+		"Favorited":         logged && video.IsFavoritedBy(user.ID),
+		"CanManage":         logged && canManageVideo(user, video),
 		"Comments":          comments,
 		"LoggedIn":          logged,
 		"UploaderURL":       uploaderURL,
 		"UploaderAvatarURL": uploaderAvatarURL,
+		"MetaDescription":   videoMetaDescription(video),
+		"CanonicalURL":      absoluteRequestURL(c, video.PlayURL()),
+		"OGTitle":           video.Title,
+		"OGType":            "video.other",
+		"OGImage":           absoluteRequestURL(c, video.CoverURLPath()),
 	})
 }
 
@@ -148,19 +155,23 @@ func (a *App) handleProfile(c *gin.Context) {
 	}
 	viewer, logged := a.currentUser(c)
 	videos := a.store.UserVideos(profile.ID)
-	totalPlays, totalLikes := 0, 0
+	totalPlays, totalLikes, totalFavorites := 0, 0, 0
 	for _, v := range videos {
 		totalPlays += v.PlayCount
 		totalLikes += v.LikeCount
+		totalFavorites += v.FavoriteCount
 	}
 	a.renderPage(c, http.StatusOK, "profile.html", profile.Username+" 的主页", gin.H{
-		"ProfileUser": profile,
-		"Videos":      videos,
-		"IsSelf":      logged && viewer.ID == profile.ID,
-		"TotalPlays":  totalPlays,
-		"TotalLikes":  totalLikes,
-		"VideoCount":  len(videos),
-		"AvatarURL":   profile.AvatarURLPath(),
+		"ProfileUser":    profile,
+		"Videos":         videos,
+		"IsSelf":         logged && viewer.ID == profile.ID,
+		"TotalPlays":     totalPlays,
+		"TotalLikes":     totalLikes,
+		"TotalFavorites": totalFavorites,
+		"VideoCount":     len(videos),
+		"AvatarURL":      profile.AvatarURLPath(),
+		"FavoriteCount":  len(a.store.FavoriteVideos(profile.ID)),
+		"SavedCount":     len(a.store.FavoriteVideos(viewer.ID)),
 	})
 }
 

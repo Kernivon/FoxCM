@@ -152,6 +152,10 @@ func (a *App) router() *gin.Engine {
 	r.GET("/upload", a.requireAuth(), a.handleUploadPage)
 	r.POST("/upload", a.requireAuth(), a.handleUploadSubmit)
 	r.GET("/user/:id", a.handleProfile)
+	r.GET("/favorites", a.requireAuth(), a.handleFavoritesPage)
+	r.GET("/video/:filename/edit", a.requireAuth(), a.handleVideoEditPage)
+	r.POST("/video/:filename/edit", a.requireAuth(), a.handleVideoEditSubmit)
+	r.POST("/video/:filename/delete", a.requireAuth(), a.handleVideoDeleteSubmit)
 
 	r.POST("/api/uploads", a.requireAuth(), a.handleUploadInit)
 	r.POST("/api/uploads/:id/video", a.requireAuth(), a.handleUploadVideo)
@@ -166,6 +170,7 @@ func (a *App) router() *gin.Engine {
 
 	r.POST("/api/videos/:filename/play", a.handleAPIPlay)
 	r.POST("/api/videos/:filename/like", a.requireAuth(), a.handleAPIToggleVideoLike)
+	r.POST("/api/videos/:filename/favorite", a.requireAuth(), a.handleAPIToggleVideoFavorite)
 	r.POST("/api/videos/:filename/comments", a.requireAuth(), a.handleAPIAddComment)
 	r.DELETE("/api/videos/:filename/comments/:id", a.requireAuth(), a.handleAPIDeleteComment)
 	r.POST("/api/videos/:filename/comments/:id/like", a.requireAuth(), a.handleAPIToggleCommentLike)

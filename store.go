@@ -219,6 +219,12 @@ func (s *Store) loadVideosLocked(legacyUsers map[string]string) (bool, error) {
 			v.LikeCount = len(v.LikedBy)
 			changed = true
 		}
+		favoritedBy, favoriteChanged := mapLegacyUserIDs(v.FavoritedBy, legacyUsers)
+		v.FavoritedBy = favoritedBy
+		if favoriteChanged || v.FavoriteCount != len(v.FavoritedBy) {
+			v.FavoriteCount = len(v.FavoritedBy)
+			changed = true
+		}
 		if v.Category == "" {
 			v.Category = DefaultCategory
 		}
@@ -556,6 +562,10 @@ func (s *Store) reassignUserIDLocked(oldID, newID string) {
 			v.LikedBy = likedBy
 			v.LikeCount = len(likedBy)
 		}
+		if favoritedBy, changed := reassignUserReferences(v.FavoritedBy, oldID, newID); changed {
+			v.FavoritedBy = favoritedBy
+			v.FavoriteCount = len(favoritedBy)
+		}
 	}
 	for filename, list := range s.comments {
 		for i := range list {
@@ -711,6 +721,9 @@ func (s *Store) DeleteUser(id string, deleteContent bool, actorID string) (Delet
 		if _, removed := removeString(v.LikedBy, id); removed && v.LikeCount > 0 {
 			v.LikeCount--
 		}
+		if _, removed := removeString(v.FavoritedBy, id); removed && v.FavoriteCount > 0 {
+			v.FavoriteCount--
+		}
 		v.CommentCount = len(s.comments[v.VideoFilename])
 	}
 
@@ -826,7 +839,7 @@ func hotScore(v Video, now time.Time) float64 {
 	return base / (1.0 + ageHours/24.0)
 }
 
-// ListVideosSorted returns copies in the requested order: hot, newest, likes, views.
+// ListVideosSorted returns copies in the requested order: hot, newest, likes, favorites, views.
 func (s *Store) ListVideosSorted(sortBy string) []Video {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -842,6 +855,8 @@ func (s *Store) ListVideosSorted(sortBy string) []Video {
 		})
 	case "likes":
 		sort.SliceStable(out, func(i, j int) bool { return out[i].LikeCount > out[j].LikeCount })
+	case "favorites":
+		sort.SliceStable(out, func(i, j int) bool { return out[i].FavoriteCount > out[j].FavoriteCount })
 	case "views":
 		sort.SliceStable(out, func(i, j int) bool { return out[i].PlayCount > out[j].PlayCount })
 	case "hot":
@@ -857,11 +872,28 @@ func (s *Store) ListVideosSorted(sortBy string) []Video {
 
 func normalizeSort(value string) string {
 	switch value {
-	case "newest", "likes", "views", "hot":
+	case "newest", "likes", "favorites", "views", "hot":
 		return value
 	default:
 		return "hot"
 	}
+}
+
+// FavoriteVideos returns the videos the user has saved, newest saved first
+// (most recently uploaded first when no separate bookmark timestamp exists).
+func (s *Store) FavoriteVideos(userID string) []Video {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := []Video{}
+	for _, v := range s.videos {
+		if v.IsFavoritedBy(userID) {
+			out = append(out, v.Copy())
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return parseTime(out[i].CreatedAt).After(parseTime(out[j].CreatedAt))
+	})
+	return out
 }
 
 func (s *Store) UserVideos(userID string) []Video {
@@ -997,6 +1029,32 @@ func (s *Store) ToggleVideoLike(filename string, userID string) (int, bool, erro
 		return 0, false, err
 	}
 	return v.LikeCount, true, nil
+}
+
+// ToggleVideoFavorite saves or removes a video for the user and keeps
+// FavoriteCount in sync with the unique user IDs.
+func (s *Store) ToggleVideoFavorite(filename string, userID string) (int, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.videoIndexLocked(filename)
+	if idx < 0 {
+		return 0, false, errNotFound
+	}
+	v := &s.videos[idx]
+	if existing, favorite := removeString(v.FavoritedBy, userID); favorite {
+		v.FavoritedBy = existing
+		v.FavoriteCount = len(existing)
+		if err := s.saveVideosLocked(); err != nil {
+			return 0, false, err
+		}
+		return v.FavoriteCount, false, nil
+	}
+	v.FavoritedBy = append(v.FavoritedBy, userID)
+	v.FavoriteCount = len(v.FavoritedBy)
+	if err := s.saveVideosLocked(); err != nil {
+		return 0, false, err
+	}
+	return v.FavoriteCount, true, nil
 }
 
 func (s *Store) SearchVideos(query, category string) []Video {
@@ -1277,6 +1335,7 @@ func (s *Store) Stats() Stats {
 		}
 		st.TotalPlays += v.PlayCount
 		st.TotalLikes += v.LikeCount
+		st.TotalFavorites += v.FavoriteCount
 		st.TotalStorage += v.VideoSize + v.CoverSize
 	}
 	return st
