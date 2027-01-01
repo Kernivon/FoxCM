@@ -28,12 +28,12 @@ var pageFiles = []string{
 
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
-		"formatBytes": formatBytes,
-		"formatCount": formatCount,
-		"timeAgo":     timeAgo,
+		"formatBytes":   formatBytes,
+		"formatCount":   formatCount,
+		"timeAgo":       timeAgo,
 		"coinKindLabel": coinKindLabel,
 		"signedCoins":   signedCoins,
-		"appVersion":  func() string { return Version },
+		"appVersion":    func() string { return Version },
 		"initial": func(s string) string {
 			r := []rune(strings.TrimSpace(s))
 			if len(r) == 0 {

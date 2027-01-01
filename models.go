@@ -48,9 +48,9 @@ type User struct {
 	LastLogin  string `json:"last_login"`
 	// Coins is the user's spendable balance. Check-in rewards, tipping and
 	// administrator adjustments are recorded in coin_transactions.json.
-	Coins            int    `json:"coins"`
-	LastCheckInDate  string `json:"last_checkin_date,omitempty"`
-	CheckInStreak    int    `json:"checkin_streak,omitempty"`
+	Coins           int    `json:"coins"`
+	LastCheckInDate string `json:"last_checkin_date,omitempty"`
+	CheckInStreak   int    `json:"checkin_streak,omitempty"`
 
 	legacyNumericID string
 	legacyFormat    bool
@@ -469,16 +469,16 @@ type AdminVideoRow struct {
 }
 
 type Stats struct {
-	TotalUsers     int   `json:"total_users"`
-	TotalVideos    int   `json:"total_videos"`
-	TotalComments  int   `json:"total_comments"`
-	TodayUploads   int   `json:"today_uploads"`
-	TotalPlays     int   `json:"total_plays"`
-	TotalLikes     int   `json:"total_likes"`
-	TotalFavorites int   `json:"total_favorites"`
-	TotalStorage   int64 `json:"total_storage"`
-	CoinsInCirculation   int `json:"coins_in_circulation"`
-	TodayCheckins        int `json:"today_checkins"`
-	TodayCheckinRewards  int `json:"today_checkin_rewards"`
-	TodayTips            int `json:"today_tips"`
+	TotalUsers          int   `json:"total_users"`
+	TotalVideos         int   `json:"total_videos"`
+	TotalComments       int   `json:"total_comments"`
+	TodayUploads        int   `json:"today_uploads"`
+	TotalPlays          int   `json:"total_plays"`
+	TotalLikes          int   `json:"total_likes"`
+	TotalFavorites      int   `json:"total_favorites"`
+	TotalStorage        int64 `json:"total_storage"`
+	CoinsInCirculation  int   `json:"coins_in_circulation"`
+	TodayCheckins       int   `json:"today_checkins"`
+	TodayCheckinRewards int   `json:"today_checkin_rewards"`
+	TodayTips           int   `json:"today_tips"`
 }

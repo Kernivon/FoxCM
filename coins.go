@@ -12,20 +12,20 @@ import (
 )
 
 var (
-	errAlreadyCheckedIn   = errors.New("今天已经签到过了，明天再来吧")
-	errInvalidCoinConfig  = errors.New("签到奖励或投币价格设置无效")
-	errInvalidCoinReward  = errors.New("签到奖励超出后台配置范围")
-	errInvalidCoinAmount  = errors.New("狐币数量无效")
-	errInsufficientCoins  = errors.New("狐币不足，先去每日签到领取吧")
-	errAlreadyTipped      = errors.New("你已经为这个视频投过币了")
-	errSelfTip            = errors.New("不能给自己的视频投币")
+	errAlreadyCheckedIn  = errors.New("今天已经签到过了，明天再来吧")
+	errInvalidCoinConfig = errors.New("签到奖励或投币价格设置无效")
+	errInvalidCoinReward = errors.New("签到奖励超出后台配置范围")
+	errInvalidCoinAmount = errors.New("狐币数量无效")
+	errInsufficientCoins = errors.New("狐币不足，先去每日签到领取吧")
+	errAlreadyTipped     = errors.New("你已经为这个视频投过币了")
+	errSelfTip           = errors.New("不能给自己的视频投币")
 )
 
 const maxCoinAdjustment = 1_000_000
 
 // secureCoinReward returns a cryptographically random integer in [min, max].
 func secureCoinReward(min, max int) (int, error) {
-	if min < 0 || max < min {
+	if min < 1 || max < min {
 		return 0, errInvalidCoinConfig
 	}
 	span := int64(max-min) + 1

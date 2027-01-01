@@ -22,15 +22,15 @@ func (a *App) handleAPICoinMe(c *gin.Context) {
 		transactions[i].Kind = coinKindLabel(transactions[i].Kind)
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"ok":                 true,
-		"coins":              user.Coins,
-		"checked_in_today":   user.LastCheckInDate == today,
-		"last_checkin_date":  user.LastCheckInDate,
-		"checkin_streak":     user.CheckInStreak,
-		"checkin_min":        cfg.CheckinMin,
-		"checkin_max":        cfg.CheckinMax,
-		"tip_cost":           cfg.TipCost,
-		"transactions":       transactions,
+		"ok":                true,
+		"coins":             user.Coins,
+		"checked_in_today":  user.LastCheckInDate == today,
+		"last_checkin_date": user.LastCheckInDate,
+		"checkin_streak":    user.CheckInStreak,
+		"checkin_min":       cfg.CheckinMin,
+		"checkin_max":       cfg.CheckinMax,
+		"tip_cost":          cfg.TipCost,
+		"transactions":      transactions,
 	})
 }
 
