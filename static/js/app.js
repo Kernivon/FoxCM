@@ -91,6 +91,14 @@
     return Number.isFinite(number) ? number.toLocaleString('zh-CN') : '0';
   }
 
+  function syncCoinBalances(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return;
+    document.querySelectorAll('[data-coin-balance]').forEach((element) => {
+      element.textContent = formatNumber(Math.max(0, Math.floor(number)));
+    });
+  }
+
   function formatBytes(value) {
     let bytes = Number(value || 0);
     if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(Number.isFinite(bytes) ? bytes : 0))} B`;
@@ -737,6 +745,37 @@
       });
     }
 
+    const tipButton = document.getElementById('tip-button');
+    if (tipButton) {
+      tipButton.addEventListener('click', async () => {
+        if (tipButton.disabled || tipButton.dataset.busy === 'true') return;
+        if (tipButton.dataset.isOwner === 'true') {
+          toast('不能给自己的视频投币', 'info', 2200);
+          return;
+        }
+        tipButton.dataset.busy = 'true';
+        tipButton.disabled = true;
+        try {
+          const data = await api(`/api/videos/${encodedVideo}/tip`, { method: 'POST' });
+          const tipped = Boolean(data.tipped);
+          tipButton.dataset.tipped = String(tipped);
+          tipButton.setAttribute('aria-pressed', String(tipped));
+          tipButton.classList.toggle('is-tipped', tipped);
+          const label = tipButton.querySelector('.tip-label');
+          if (label) label.textContent = tipped ? '已投币' : '投币';
+          const count = document.getElementById('tip-count');
+          if (count && typeof data.coin_count === 'number') count.textContent = formatNumber(data.coin_count);
+          if (typeof data.coins === 'number') syncCoinBalances(data.coins);
+          toast(data.message || (tipped ? '投币成功' : '投币失败'), 'success', 2400);
+        } catch (error) {
+          toast(error.message || '投币失败，请稍后再试', 'error');
+        } finally {
+          tipButton.dataset.busy = 'false';
+          tipButton.disabled = false;
+        }
+      });
+    }
+
     const commentForm = document.getElementById('comment-form');
     if (commentForm) {
       commentForm.addEventListener('submit', async (event) => {
@@ -824,17 +863,50 @@
     });
   }
 
+  // Profile wallet ----------------------------------------------------------
+  const checkinButton = document.getElementById('checkin-button');
+  if (checkinButton) {
+    checkinButton.addEventListener('click', async () => {
+      if (checkinButton.disabled || checkinButton.dataset.busy === 'true') return;
+      checkinButton.dataset.busy = 'true';
+      checkinButton.disabled = true;
+      try {
+        const data = await api('/api/coins/checkin', { method: 'POST' });
+        syncCoinBalances(data.coins);
+        const streak = document.querySelector('[data-wallet-streak]');
+        if (streak && typeof data.checkin_streak === 'number') streak.textContent = String(data.checkin_streak);
+        const label = checkinButton.querySelector('.checkin-button-label');
+        if (label) label.textContent = '今日已签到';
+        checkinButton.classList.add('is-done');
+        toast(data.message || '签到成功', 'success', 3200);
+      } catch (error) {
+        if (error.status === 409) {
+          const label = checkinButton.querySelector('.checkin-button-label');
+          if (label) label.textContent = '今日已签到';
+          checkinButton.classList.add('is-done');
+          checkinButton.disabled = true;
+        } else {
+          checkinButton.disabled = false;
+        }
+        toast(error.message || '签到失败，请稍后再试', 'error');
+      } finally {
+        checkinButton.dataset.busy = 'false';
+      }
+    });
+  }
+
   // Admin console -----------------------------------------------------------
   const adminRoot = document.getElementById('admin-app');
   if (adminRoot) initAdmin(adminRoot);
 
   function initAdmin(root) {
-    const tabs = ['overview', 'users', 'videos', 'comments', 'settings'];
+    const tabs = ['overview', 'users', 'videos', 'comments', 'coins', 'settings'];
     const state = {
       tab: 'overview',
       users: { page: 1, totalPages: 1, q: '' },
       videos: { page: 1, totalPages: 1, q: '' },
       comments: { page: 1, totalPages: 1, q: '' },
+      coins: { page: 1, totalPages: 1, q: '', kind: '' },
       userMap: new Map(),
       videoMap: new Map(),
       editFilename: null,
@@ -843,6 +915,7 @@
     const dialog = document.getElementById('video-edit-dialog');
     const editForm = document.getElementById('video-edit-form');
     const settingsForm = document.getElementById('settings-form');
+    const coinSettingsForm = document.getElementById('coin-settings-form');
     const davTestResult = document.getElementById('dav-test-result');
 
     function adminError(error) {
@@ -932,7 +1005,7 @@
     async function loadUsers() {
       const config = state.users;
       const body = document.getElementById('users-body');
-      if (body) body.innerHTML = loadingRow(6);
+      if (body) body.innerHTML = loadingRow(7);
       try {
         const data = await api(`/api/admin/users?q=${encodeURIComponent(config.q)}&page=${config.page}&page_size=10`);
         const items = data.items || [];
@@ -947,22 +1020,24 @@
                 </div>
               </td>
               <td data-label="角色">${user.is_admin ? '<span class="badge badge-admin">管理员</span>' : '<span class="badge badge-neutral">普通用户</span>'}</td>
+              <td data-label="狐币"><span class="coin-balance-pill">${formatNumber(user.coins)} <small>枚</small></span></td>
               <td data-label="视频">${formatNumber(user.video_count)}</td>
               <td data-label="最近登录">${escapeHtml(user.last_login || '—')}</td>
               <td data-label="注册时间">${escapeHtml(user.created_at || '—')}</td>
               <td class="align-right">
                 <div class="row-actions">
+                  <button type="button" class="btn btn-ghost btn-xs" data-action="adjust-coins" data-id="${escapeHtml(user.id)}">调整狐币</button>
                   <button type="button" class="btn btn-ghost btn-xs" data-action="toggle-role" data-id="${escapeHtml(user.id)}" data-admin="${user.is_admin ? 'true' : 'false'}">${user.is_admin ? '设为普通用户' : '设为管理员'}</button>
                   <button type="button" class="btn btn-danger-ghost btn-xs" data-action="delete-user" data-id="${escapeHtml(user.id)}">删除</button>
                 </div>
               </td>
-            </tr>`).join('') : emptyRow(6, '没有找到匹配的用户');
+            </tr>`).join('') : emptyRow(7, '没有找到匹配的用户');
         }
         const total = document.getElementById('users-total');
         if (total) total.textContent = `共 ${formatNumber(data.total)} 位用户`;
         updatePager('users', data);
       } catch (error) {
-        if (body) body.innerHTML = errorRow(6, error.message || '加载失败');
+        if (body) body.innerHTML = errorRow(7, error.message || '加载失败');
         adminError(error);
       }
     }
@@ -1051,6 +1126,77 @@
       }
     }
 
+    const coinKindNames = {
+      checkin: '每日签到',
+      tip_spend: '视频投币',
+      tip_income: '收到投币',
+      admin_adjust: '管理员调整',
+    };
+
+    async function loadCoins() {
+      const config = state.coins;
+      const body = document.getElementById('coins-body');
+      if (body) body.innerHTML = loadingRow(6);
+      try {
+        const params = new URLSearchParams({
+          page: String(config.page),
+          page_size: '10',
+        });
+        if (config.q) params.set('q', config.q);
+        if (config.kind) params.set('kind', config.kind);
+        const data = await api(`/api/admin/coins/transactions?${params.toString()}`);
+        const items = data.items || [];
+        if (body) {
+          body.innerHTML = items.length ? items.map((tx) => {
+            const amount = Number(tx.amount || 0);
+            const positive = amount > 0;
+            const name = tx.username || '已删除用户';
+            return `
+              <tr>
+                <td>
+                  <div class="table-user">
+                    <span class="avatar avatar-sm avatar-fallback" aria-hidden="true">${escapeHtml(initial(name))}</span>
+                    <div><strong>${escapeHtml(name)}</strong><span>${escapeHtml(tx.user_id || '')}</span></div>
+                  </div>
+                </td>
+                <td data-label="类型"><span class="badge badge-coin">${escapeHtml(coinKindNames[tx.kind] || '狐币变动')}</span></td>
+                <td data-label="变动"><strong class="coin-delta ${positive ? 'is-positive' : 'is-negative'}">${positive ? '+' : ''}${formatNumber(amount)}</strong></td>
+                <td data-label="余额">${formatNumber(tx.balance)} 枚</td>
+                <td data-label="备注"><div class="table-note">${escapeHtml(tx.note || '—')}${tx.related_id ? `<small>${escapeHtml(tx.related_id)}</small>` : ''}</div></td>
+                <td data-label="时间">${escapeHtml(tx.created_at || '—')}</td>
+              </tr>`;
+          }).join('') : emptyRow(6, '还没有狐币流水');
+        }
+        const total = document.getElementById('coins-total');
+        if (total) total.textContent = `共 ${formatNumber(data.total)} 条流水`;
+        updatePager('coins', data);
+      } catch (error) {
+        if (body) body.innerHTML = errorRow(6, error.message || '加载失败');
+        adminError(error);
+      }
+    }
+
+    function populateCoinSettings(overview) {
+      if (!coinSettingsForm) return;
+      const config = overview.coins || {};
+      const setValue = (name, value) => {
+        const field = coinSettingsForm.querySelector(`[name="${name}"]`);
+        if (field) field.value = String(value);
+      };
+      setValue('checkin_min', config.checkin_min ?? 1);
+      setValue('checkin_max', config.checkin_max ?? 5);
+      setValue('tip_cost', config.tip_cost ?? 1);
+    }
+
+    async function loadCoinSettings() {
+      try {
+        const overview = await api('/api/admin/overview');
+        populateCoinSettings(overview);
+      } catch (error) {
+        adminError(error);
+      }
+    }
+
     function populateSettings(overview) {
       if (!settingsForm) return;
       const title = settingsForm.querySelector('[name="title"]');
@@ -1107,6 +1253,10 @@
       else if (tab === 'users') loadUsers();
       else if (tab === 'videos') loadVideos();
       else if (tab === 'comments') loadComments();
+      else if (tab === 'coins') {
+        loadCoins();
+        loadCoinSettings();
+      }
       else if (tab === 'settings') loadSettings();
     }
 
@@ -1200,6 +1350,40 @@
         return;
       }
 
+      if (action === 'adjust-coins') {
+        const user = state.userMap.get(String(actionButton.dataset.id));
+        if (!user) return;
+        const rawAmount = window.prompt(`为用户 “${user.username}” 调整狐币\n当前余额：${formatNumber(user.coins)} 枚\n请输入调整数量（正数增加，负数扣减）：`, '');
+        if (rawAmount === null) return;
+        const amount = Number(String(rawAmount).trim());
+        if (!Number.isInteger(amount) || amount === 0) {
+          toast('请输入非零整数', 'error');
+          return;
+        }
+        if (Math.abs(amount) > 1000000) {
+          toast('单次调整不能超过 1,000,000 枚', 'error');
+          return;
+        }
+        const note = window.prompt('填写调整备注（选填，最多 120 个字符）：', '管理员调整');
+        if (note === null) return;
+        actionButton.disabled = true;
+        try {
+          const data = await api(`/api/admin/users/${encodeURIComponent(user.id)}/coins`, {
+            method: 'POST',
+            body: JSON.stringify({ amount, note }),
+          });
+          toast(`狐币已调整，当前余额 ${formatNumber(data.coins)} 枚`, 'success');
+          loadUsers();
+          if (state.tab === 'coins') loadCoins();
+          loadOverview();
+        } catch (error) {
+          adminError(error);
+        } finally {
+          actionButton.disabled = false;
+        }
+        return;
+      }
+
       if (action === 'edit-video') {
         const video = state.videoMap.get(actionButton.dataset.filename);
         if (!video || !dialog || !editForm) return;
@@ -1259,8 +1443,18 @@
       if (!config) return;
       const input = form.querySelector('[name="q"]');
       config.q = input ? input.value.trim() : '';
+      const kind = form.querySelector('[name="kind"]');
+      if (kind && tab === 'coins') config.kind = kind.value;
       config.page = 1;
       loadTab(tab);
+    });
+
+    root.addEventListener('change', (event) => {
+      const kind = event.target.closest('#coins-kind-filter');
+      if (!kind) return;
+      state.coins.kind = kind.value;
+      state.coins.page = 1;
+      loadCoins();
     });
 
     if (dialog && editForm) {
@@ -1379,6 +1573,44 @@
           }
         });
       }
+    }
+
+    if (coinSettingsForm) {
+      coinSettingsForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const readNumber = (name) => Number(((coinSettingsForm.querySelector(`[name="${name}"]`) || {}).value || '').trim());
+        const payload = {
+          checkin_min: readNumber('checkin_min'),
+          checkin_max: readNumber('checkin_max'),
+          tip_cost: readNumber('tip_cost'),
+        };
+        if (!Number.isInteger(payload.checkin_min) || !Number.isInteger(payload.checkin_max) || !Number.isInteger(payload.tip_cost)) {
+          toast('签到奖励和投币价格都必须填写整数', 'error');
+          return;
+        }
+        if (payload.checkin_min < 1 || payload.checkin_max < payload.checkin_min || payload.checkin_max > 10000) {
+          toast('签到奖励需为 1–10000，且最少奖励不能大于最多奖励', 'error');
+          return;
+        }
+        if (payload.tip_cost < 1 || payload.tip_cost > 1000) {
+          toast('单次投币价格需为 1–1000 之间的整数', 'error');
+          return;
+        }
+        const button = coinSettingsForm.querySelector('[data-submit-button]');
+        setLoading(coinSettingsForm, true);
+        if (button) button.disabled = true;
+        try {
+          await api('/api/admin/coins/settings', { method: 'PUT', body: JSON.stringify(payload) });
+          toast('金币规则已保存', 'success');
+          await loadCoinSettings();
+          loadOverview();
+        } catch (error) {
+          adminError(error);
+        } finally {
+          setLoading(coinSettingsForm, false);
+          if (button) button.disabled = false;
+        }
+      });
     }
 
     const initialTab = tabs.includes(window.location.hash.replace('#', '')) ? window.location.hash.replace('#', '') : 'overview';
