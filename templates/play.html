@@ -36,6 +36,19 @@
                 <span class="favorite-label">{{if .Favorited}}已收藏{{else}}收藏{{end}}</span>
                 <span id="favorite-count" class="action-count">{{.Video.FavoriteCount}}</span>
               </button>
+              {{if eq .Video.UserID .CurrentUser.ID}}
+                <button type="button" class="btn btn-tip is-owner" id="tip-button" data-tipped="false" data-is-owner="true" aria-pressed="false" title="不能给自己的视频投币" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5v9M9.4 10.4h4.1a1.8 1.8 0 0 1 0 3.6H10M9.4 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  <span class="tip-label">投币</span>
+                  <span id="tip-count" class="action-count">{{.Video.CoinCount}}</span>
+                </button>
+              {{else}}
+                <button type="button" class="btn btn-tip{{if .Tipped}} is-tipped{{end}}" id="tip-button" data-tipped="{{.Tipped}}" data-is-owner="false" aria-pressed="{{.Tipped}}" title="投币 {{.TipCost}} 枚狐币支持创作者">
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5v9M9.4 10.4h4.1a1.8 1.8 0 0 1 0 3.6H10M9.4 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  <span class="tip-label">{{if .Tipped}}已投币{{else}}投币{{end}}</span>
+                  <span id="tip-count" class="action-count">{{.Video.CoinCount}}</span>
+                </button>
+              {{end}}
             {{else}}
               <a class="btn btn-like" href="/login?next={{urlquery .Video.PlayURL}}">
                 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
@@ -44,6 +57,10 @@
               <a class="btn btn-favorite" href="/login?next={{urlquery .Video.PlayURL}}">
                 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3.8 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
                 <span>收藏</span><span class="action-count">{{.Video.FavoriteCount}}</span>
+              </a>
+              <a class="btn btn-tip" href="/login?next={{urlquery .Video.PlayURL}}" title="投币 {{.TipCost}} 枚狐币支持创作者">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5v9M9.4 10.4h4.1a1.8 1.8 0 0 1 0 3.6H10M9.4 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                <span>投币</span><span class="action-count">{{.Video.CoinCount}}</span>
               </a>
             {{end}}
             <button type="button" class="btn btn-ghost" id="share-button" data-share-open title="分享这个视频">
@@ -166,6 +183,7 @@
           <div><dt>发布时间</dt><dd>{{.Video.CreatedAt}}</dd></div>
           <div><dt>文件大小</dt><dd>{{formatBytes .Video.VideoSize}}</dd></div>
           <div><dt>累计播放</dt><dd><span class="js-play-count">{{.Video.PlayCount}}</span> 次</dd></div>
+          <div><dt>累计投币</dt><dd><strong>{{.Video.CoinCount}}</strong> 枚</dd></div>
         </dl>
       </div>
     </aside>

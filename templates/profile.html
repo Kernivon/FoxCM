@@ -16,6 +16,50 @@
     </div>
   </div>
 
+  {{if .IsSelf}}
+    <section class="card wallet-card" id="wallet" aria-labelledby="wallet-title">
+      <div class="wallet-top">
+        <div class="wallet-identity">
+          <span class="wallet-medallion" aria-hidden="true">币</span>
+          <div>
+            <span class="eyebrow">MY COINS</span>
+            <h2 id="wallet-title">我的狐币</h2>
+            <div class="wallet-balance">
+              <strong data-coin-balance>{{.ProfileUser.Coins}}</strong>
+              <span>枚</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-coin btn-checkin{{if .CheckedInToday}} is-done{{end}}" id="checkin-button" data-checkin {{if .CheckedInToday}}disabled{{end}}>
+          <span class="checkin-button-icon" aria-hidden="true">✦</span>
+          <span class="checkin-button-label">{{if .CheckedInToday}}今日已签到{{else}}每日签到{{end}}</span>
+        </button>
+      </div>
+      <div class="wallet-facts">
+        <span>连续签到 <strong data-wallet-streak>{{.ProfileUser.CheckInStreak}}</strong> 天</span>
+        <span>今日奖励 <strong>{{.CoinConfig.CheckinMin}}–{{.CoinConfig.CheckinMax}}</strong> 枚</span>
+        <span>单次投币 <strong>{{.CoinConfig.TipCost}}</strong> 枚</span>
+      </div>
+      <p class="wallet-note">每天可签到一次，奖励由后台设置的范围内随机发放。给喜欢的作品投币时，狐币会直接转入创作者账户。</p>
+      {{if .CoinTx}}
+        <details class="wallet-ledger">
+          <summary>最近狐币流水</summary>
+          <ul class="ledger-list">
+            {{range .CoinTx}}
+              <li>
+                <div>
+                  <span class="ledger-kind">{{coinKindLabel .Kind}}</span>
+                  <small>{{.CreatedAt}}{{if .Note}} · {{.Note}}{{end}}</small>
+                </div>
+                <strong class="coin-delta{{if gt .Amount 0}} is-positive{{else}} is-negative{{end}}">{{signedCoins .Amount}}</strong>
+              </li>
+            {{end}}
+          </ul>
+        </details>
+      {{end}}
+    </section>
+  {{end}}
+
   <div class="profile-stats" aria-label="创作者数据">
     <div class="profile-stat"><span>作品</span><strong>{{.VideoCount}}</strong></div>
     <div class="profile-stat"><span>累计播放</span><strong>{{.TotalPlays}}</strong></div>
