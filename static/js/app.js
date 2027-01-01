@@ -94,6 +94,30 @@
     return (chars[0] || '?').toUpperCase();
   }
 
+  function safeAvatarUrl(value) {
+    if (!value) return '';
+    try {
+      const parsed = new URL(String(value), window.location.origin);
+      if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) return '';
+      return parsed.href;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function avatarMarkup(url, name, size = 'sm') {
+    const sizeClass = `avatar-${size}`;
+    const fallback = `<span class="avatar ${sizeClass} avatar-fallback" aria-hidden="true">${escapeHtml(initial(name))}</span>`;
+    const safeUrl = safeAvatarUrl(url);
+    if (!safeUrl) return fallback;
+    return `<span class="avatar-stack avatar-stack-${size}">${fallback}<img class="avatar ${sizeClass} avatar-img" src="${escapeHtml(safeUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
+  }
+
+  document.addEventListener('error', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLImageElement && target.classList.contains('avatar-img')) target.remove();
+  }, true);
+
   function setLoading(form, loading) {
     const button = form.querySelector('[data-submit-button]');
     form.classList.toggle('is-submitting', loading);
@@ -350,6 +374,31 @@
     const player = document.getElementById('video-player');
 
     if (player) {
+      const fallbackSrc = player.dataset.fallbackSrc || '';
+      let usingFallback = false;
+      const resolveUrl = (value) => {
+        try { return new URL(value, window.location.href).href; } catch (_) { return value; }
+      };
+      if (fallbackSrc) {
+        const switchToFallback = () => {
+          if (usingFallback) return;
+          const current = player.getAttribute('src') || player.currentSrc || '';
+          if (!current || resolveUrl(current) === resolveUrl(fallbackSrc)) return;
+          usingFallback = true;
+          const resumeAt = Number.isFinite(player.currentTime) ? player.currentTime : 0;
+          player.addEventListener('loadedmetadata', () => {
+            if (resumeAt > 0) {
+              try { player.currentTime = resumeAt; } catch (_) { /* seek is best effort */ }
+            }
+          }, { once: true });
+          player.src = fallbackSrc;
+          player.load();
+          toast('直链播放失败，已切换为站点中转播放', 'info', 2600);
+        };
+        player.addEventListener('error', switchToFallback);
+        // The browser can reject a direct URL before this deferred script runs.
+        if (player.error) switchToFallback();
+      }
       let counted = false;
       player.addEventListener('play', async () => {
         if (counted) return;
@@ -572,14 +621,14 @@
             <tr>
               <td>
                 <div class="table-user">
-                  <span class="avatar avatar-sm avatar-fallback">${escapeHtml(initial(user.username))}</span>
+                  ${avatarMarkup(user.avatar_url, user.username, 'sm')}
                   <div><strong>${escapeHtml(user.username)}</strong><span>${escapeHtml(user.email || '未绑定邮箱')}</span></div>
                 </div>
               </td>
-              <td>${user.is_admin ? '<span class="badge badge-admin">管理员</span>' : '<span class="badge badge-neutral">普通用户</span>'}</td>
-              <td>${formatNumber(user.video_count)}</td>
-              <td>${escapeHtml(user.last_login || '—')}</td>
-              <td>${escapeHtml(user.created_at || '—')}</td>
+              <td data-label="角色">${user.is_admin ? '<span class="badge badge-admin">管理员</span>' : '<span class="badge badge-neutral">普通用户</span>'}</td>
+              <td data-label="视频">${formatNumber(user.video_count)}</td>
+              <td data-label="最近登录">${escapeHtml(user.last_login || '—')}</td>
+              <td data-label="注册时间">${escapeHtml(user.created_at || '—')}</td>
               <td class="align-right">
                 <div class="row-actions">
                   <button type="button" class="btn btn-ghost btn-xs" data-action="toggle-role" data-id="${escapeHtml(user.id)}" data-admin="${user.is_admin ? 'true' : 'false'}">${user.is_admin ? '设为普通用户' : '设为管理员'}</button>
@@ -614,21 +663,21 @@
                   <div><strong>${escapeHtml(video.title)}</strong><span>${escapeHtml(video.uploader)} · ${escapeHtml(video.video_filename)}</span></div>
                 </div>
               </td>
-              <td><span class="badge badge-soft">${escapeHtml(video.category || '其他')}</span></td>
-              <td>
+              <td data-label="分类"><span class="badge badge-soft">${escapeHtml(video.category || '其他')}</span></td>
+              <td data-label="数据">
                 <div class="table-metrics">
                   <span title="播放">▶ ${formatNumber(video.play_count)}</span>
                   <span title="喜欢">♥ ${formatNumber(video.like_count)}</span>
                   <span title="评论">💬 ${formatNumber(video.comment_total)}</span>
                 </div>
               </td>
-              <td>
+              <td data-label="存储">
                 <div class="storage-cell">
                   <span class="badge ${video.video_storage_type === 'webdav' ? 'badge-cloud' : 'badge-neutral'}">${video.video_storage_type === 'webdav' ? 'WebDAV' : '本地'}</span>
                   <span>${formatBytes(video.video_size || 0)}</span>
                 </div>
               </td>
-              <td>${escapeHtml(video.created_at || video.upload_time || '—')}</td>
+              <td data-label="上传时间">${escapeHtml(video.created_at || video.upload_time || '—')}</td>
               <td class="align-right">
                 <div class="row-actions">
                   <a class="btn btn-ghost btn-xs" href="/play/${encodeURIComponent(video.video_filename)}" target="_blank" rel="noopener">播放</a>
@@ -660,10 +709,10 @@
             return `
               <tr>
                 <td><p class="table-comment">${escapeHtml(comment.comment_text)}</p></td>
-                <td>${escapeHtml(comment.username)}</td>
-                <td><a class="table-link" href="/play/${encodeURIComponent(row.video_id)}" target="_blank" rel="noopener">${escapeHtml(row.video_title)}</a></td>
-                <td>♥ ${formatNumber(comment.likes)}</td>
-                <td>${escapeHtml(comment.comment_time || '—')}</td>
+                <td data-label="用户">${escapeHtml(comment.username)}</td>
+                <td data-label="所属视频"><a class="table-link" href="/play/${encodeURIComponent(row.video_id)}" target="_blank" rel="noopener">${escapeHtml(row.video_title)}</a></td>
+                <td data-label="喜欢">♥ ${formatNumber(comment.likes)}</td>
+                <td data-label="时间">${escapeHtml(comment.comment_time || '—')}</td>
                 <td class="align-right">
                   <div class="row-actions">
                     <button type="button" class="btn btn-danger-ghost btn-xs" data-action="delete-comment" data-id="${escapeHtml(comment.id)}" data-video-id="${escapeHtml(row.video_id)}">删除</button>
@@ -689,6 +738,7 @@
       const username = settingsForm.querySelector('[name="username"]');
       const password = settingsForm.querySelector('[name="password"]');
       const rootDir = settingsForm.querySelector('[name="root"]');
+      const publicUrl = settingsForm.querySelector('[name="public_url"]');
       const webdav = overview.webdav || {};
       if (title) title.value = overview.title || '';
       if (enabled) enabled.checked = Boolean(webdav.enabled);
@@ -699,6 +749,7 @@
         password.placeholder = webdav.has_password ? '已保存，留空保持不变' : '未设置密码';
       }
       if (rootDir) rootDir.value = webdav.root || 'FoxCM';
+      if (publicUrl) publicUrl.value = webdav.public_url || '';
       if (davTestResult) {
         davTestResult.className = 'dav-result';
         davTestResult.textContent = '';
@@ -939,6 +990,7 @@
             username: ((settingsForm.querySelector('[name="username"]') || {}).value || '').trim(),
             password: (settingsForm.querySelector('[name="password"]') || {}).value || '',
             root: ((settingsForm.querySelector('[name="root"]') || {}).value || '').trim(),
+            public_url: ((settingsForm.querySelector('[name="public_url"]') || {}).value || '').trim(),
           },
         };
         const title = payload.title.trim();

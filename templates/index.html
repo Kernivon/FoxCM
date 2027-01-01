@@ -31,9 +31,9 @@
   </div>
 
   <div class="category-bar" aria-label="视频分类">
-    <a href="/?sort={{.Sort}}" class="chip{{if eq .Category ""}} is-active{{end}}">全部 <span>{{.Stats.TotalVideos}}</span></a>
+    <a href="/?sort={{.Sort}}#video-list" class="chip{{if eq .Category ""}} is-active{{end}}">全部 <span>{{.Stats.TotalVideos}}</span></a>
     {{range .Categories}}
-      <a href="/?sort={{$.Sort}}&category={{urlquery .Name}}" class="chip{{if eq $.Category .Name}} is-active{{end}}">{{.Name}} <span>{{.Count}}</span></a>
+      <a href="/?sort={{$.Sort}}&category={{urlquery .Name}}#video-list" class="chip{{if eq $.Category .Name}} is-active{{end}}">{{.Name}} <span>{{.Count}}</span></a>
     {{end}}
   </div>
 
@@ -42,13 +42,14 @@
       <h2>{{if .Category}}{{.Category}}{{else}}全部视频{{end}}</h2>
     </div>
     <div class="sort-tabs" role="tablist" aria-label="排序方式">
-      <a href="/?sort=hot&category={{urlquery .Category}}" class="{{if eq .Sort "hot"}}is-active{{end}}">热门</a>
-      <a href="/?sort=newest&category={{urlquery .Category}}" class="{{if eq .Sort "newest"}}is-active{{end}}">最新</a>
-      <a href="/?sort=views&category={{urlquery .Category}}" class="{{if eq .Sort "views"}}is-active{{end}}">播放</a>
-      <a href="/?sort=likes&category={{urlquery .Category}}" class="{{if eq .Sort "likes"}}is-active{{end}}">喜欢</a>
+      <a href="/?sort=hot&category={{urlquery .Category}}#video-list" class="{{if eq .Sort "hot"}}is-active{{end}}">热门</a>
+      <a href="/?sort=newest&category={{urlquery .Category}}#video-list" class="{{if eq .Sort "newest"}}is-active{{end}}">最新</a>
+      <a href="/?sort=views&category={{urlquery .Category}}#video-list" class="{{if eq .Sort "views"}}is-active{{end}}">播放</a>
+      <a href="/?sort=likes&category={{urlquery .Category}}#video-list" class="{{if eq .Sort "likes"}}is-active{{end}}">喜欢</a>
     </div>
   </div>
 
+  <div id="video-list" class="video-list-region">
   {{if .Videos}}
     <div class="video-grid">
       {{range .Videos}}{{template "videoCard" .}}{{end}}
@@ -67,10 +68,11 @@
 
   {{if gt .TotalPages 1}}
     <nav class="pager" aria-label="分页">
-      {{if .HasPrev}}<a class="btn btn-ghost btn-sm" href="/?sort={{.Sort}}&category={{urlquery .Category}}&page={{.PrevPage}}">← 上一页</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">← 上一页</span>{{end}}
+      {{if .HasPrev}}<a class="btn btn-ghost btn-sm" href="/?sort={{.Sort}}&category={{urlquery .Category}}&page={{.PrevPage}}#video-list">← 上一页</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">← 上一页</span>{{end}}
       <span class="pager-info">第 {{.Page}} / {{.TotalPages}} 页</span>
-      {{if .HasNext}}<a class="btn btn-ghost btn-sm" href="/?sort={{.Sort}}&category={{urlquery .Category}}&page={{.NextPage}}">下一页 →</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">下一页 →</span>{{end}}
+      {{if .HasNext}}<a class="btn btn-ghost btn-sm" href="/?sort={{.Sort}}&category={{urlquery .Category}}&page={{.NextPage}}#video-list">下一页 →</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">下一页 →</span>{{end}}
     </nav>
   {{end}}
+  </div>
 </section>
 {{end}}

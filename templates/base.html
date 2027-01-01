@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/static/css/app.css">
   <script src="/static/js/app.js" defer></script>
 </head>
-<body class="site-body">
+<body class="site-body{{if .LoggedIn}} is-logged-in{{end}}">
   <a class="skip-link" href="#main">跳到主要内容</a>
   <header class="site-header" id="site-header">
     <div class="container header-inner">
@@ -29,7 +29,7 @@
         {{if .IsAdmin}}<a href="/admin" class="nav-link{{if eq .CurrentPath "/admin"}} is-active{{end}}">管理</a>{{end}}
       </nav>
 
-      <form class="header-search" action="/search" method="get" role="search">
+      <form class="header-search" action="/search#video-list" method="get" role="search">
         <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         <input type="search" name="q" placeholder="搜索视频、创作者…" aria-label="搜索视频" maxlength="100">
         <button type="submit" class="search-submit" aria-label="搜索">搜索</button>
@@ -47,7 +47,10 @@
           </a>
           <details class="user-menu">
             <summary class="user-chip" aria-label="账号菜单">
-              {{if .CurrentUser.AvatarURLPath}}<img class="avatar avatar-sm" src="{{.CurrentUser.AvatarURLPath}}" alt="{{.CurrentUser.Username}} 的头像">{{else}}<span class="avatar avatar-sm avatar-fallback">{{initial .CurrentUser.Username}}</span>{{end}}
+              <span class="avatar-stack avatar-stack-sm user-chip-avatar">
+                <span class="avatar avatar-sm avatar-fallback" aria-hidden="true">{{initial .CurrentUser.Username}}</span>
+                {{if .CurrentUser.AvatarURLPath}}<img class="avatar avatar-sm avatar-img" src="{{.CurrentUser.AvatarURLPath}}" alt="" referrerpolicy="no-referrer">{{end}}
+              </span>
               <span class="user-name">{{.CurrentUser.Username}}</span>
               <svg class="chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </summary>
@@ -56,7 +59,7 @@
                 <strong>{{.CurrentUser.Username}}</strong>
                 {{if .CurrentUser.Email}}<span>{{.CurrentUser.Email}}</span>{{end}}
               </div>
-              <a href="/user/{{.CurrentUser.Username}}" class="dropdown-link">个人主页</a>
+              <a href="/user/{{.CurrentUser.ID}}" class="dropdown-link">个人主页</a>
               <a href="/upload" class="dropdown-link">上传视频</a>
               {{if .IsAdmin}}<a href="/admin" class="dropdown-link">管理后台</a>{{end}}
               <form action="/logout" method="post">

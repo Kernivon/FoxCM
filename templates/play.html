@@ -3,8 +3,7 @@
   <div class="play-grid">
     <div class="play-main">
       <div class="player-shell">
-        <video id="video-player" controls preload="metadata" poster="{{.Video.CoverURLPath}}" playsinline>
-          <source src="{{.Video.MediaURL}}">
+        <video id="video-player" controls preload="metadata" poster="{{.Video.CoverURLPath}}" playsinline src="{{.VideoPlayURL}}" data-fallback-src="{{.VideoFallbackURL}}">
           当前浏览器不支持 HTML5 视频播放，请更换浏览器或下载视频观看。
         </video>
       </div>
@@ -57,7 +56,10 @@
 
         {{if .LoggedIn}}
           <form id="comment-form" class="comment-form" data-video="{{.Video.VideoFilename}}">
-            <span class="avatar avatar-md avatar-fallback">{{initial .CurrentUser.Username}}</span>
+            <span class="avatar-stack avatar-stack-md">
+              <span class="avatar avatar-md avatar-fallback" aria-hidden="true">{{initial .CurrentUser.Username}}</span>
+              {{if .CurrentUser.AvatarURLPath}}<img class="avatar avatar-md avatar-img" src="{{.CurrentUser.AvatarURLPath}}" alt="" referrerpolicy="no-referrer">{{end}}
+            </span>
             <div class="comment-form-main">
               <textarea class="form-control" id="comment-text" name="comment_text" rows="2" maxlength="500" placeholder="说点什么吧，友善的评论更受欢迎…" required data-count-target="#comment-count"></textarea>
               <div class="comment-form-foot">
@@ -76,7 +78,10 @@
         <div class="comments-list" id="comments-list">
           {{range .Comments}}
             <article class="comment-item" data-comment-id="{{.ID}}">
-              <span class="avatar avatar-md avatar-fallback">{{initial .Username}}</span>
+              <span class="avatar-stack avatar-stack-md">
+                <span class="avatar avatar-md avatar-fallback" aria-hidden="true">{{initial .Username}}</span>
+                {{if .AvatarURL}}<img class="avatar avatar-md avatar-img" src="{{.AvatarURL}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}
+              </span>
               <div class="comment-body">
                 <div class="comment-head">
                   <strong>{{.Username}}</strong>
@@ -111,7 +116,10 @@
     <aside class="play-side">
       <div class="card uploader-card">
         <div class="uploader-main">
-          <span class="avatar avatar-lg avatar-fallback">{{initial .Video.Uploader}}</span>
+          <span class="avatar-stack avatar-stack-lg">
+            <span class="avatar avatar-lg avatar-fallback" aria-hidden="true">{{initial .Video.Uploader}}</span>
+            {{if .UploaderAvatarURL}}<img class="avatar avatar-lg avatar-img" src="{{.UploaderAvatarURL}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}
+          </span>
           <div>
             <h3>{{.Video.Uploader}}</h3>
             <p>视频创作者</p>

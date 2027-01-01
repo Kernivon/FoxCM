@@ -7,7 +7,7 @@
     </div>
   </div>
 
-  <form class="search-panel card" action="/search" method="get" role="search">
+  <form class="search-panel card" action="/search#video-list" method="get" role="search">
     <div class="search-panel-input">
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <input class="form-control form-control-lg" type="search" name="q" value="{{.Query}}" maxlength="100" placeholder="输入关键词，搜索标题、简介或创作者…" aria-label="搜索关键词">
@@ -30,6 +30,7 @@
     </div>
   {{end}}
 
+  <div id="video-list" class="video-list-region">
   {{if .Videos}}
     <div class="video-grid">
       {{range .Videos}}{{template "videoCard" .}}{{end}}
@@ -39,7 +40,7 @@
       <h3>没有找到匹配的视频</h3>
       <p>请更换关键词或分类后重试。</p>
       <div class="empty-actions">
-        <a href="/search" class="btn btn-secondary">查看全部视频</a>
+        <a href="/search#video-list" class="btn btn-secondary">查看全部视频</a>
         {{if .LoggedIn}}<a href="/upload" class="btn btn-primary">上传视频</a>{{end}}
       </div>
     </div>
@@ -47,10 +48,11 @@
 
   {{if gt .TotalPages 1}}
     <nav class="pager" aria-label="分页">
-      {{if .HasPrev}}<a class="btn btn-ghost btn-sm" href="/search?q={{urlquery .Query}}&category={{urlquery .Category}}&page={{.PrevPage}}">← 上一页</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">← 上一页</span>{{end}}
+      {{if .HasPrev}}<a class="btn btn-ghost btn-sm" href="/search?q={{urlquery .Query}}&category={{urlquery .Category}}&page={{.PrevPage}}#video-list">← 上一页</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">← 上一页</span>{{end}}
       <span class="pager-info">第 {{.Page}} / {{.TotalPages}} 页</span>
-      {{if .HasNext}}<a class="btn btn-ghost btn-sm" href="/search?q={{urlquery .Query}}&category={{urlquery .Category}}&page={{.NextPage}}">下一页 →</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">下一页 →</span>{{end}}
+      {{if .HasNext}}<a class="btn btn-ghost btn-sm" href="/search?q={{urlquery .Query}}&category={{urlquery .Category}}&page={{.NextPage}}#video-list">下一页 →</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">下一页 →</span>{{end}}
     </nav>
   {{end}}
+  </div>
 </section>
 {{end}}
