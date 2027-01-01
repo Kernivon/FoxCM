@@ -9,18 +9,18 @@
 
 **FoxCM** 是一个基于 Go 语言和 Gin 框架构建的高性能、轻量级媒体分享平台。项目旨在提供一套完整的视频分享解决方案，具备用户管理、视频上传、播放、评论互动、实时通知等核心功能。采用现代化的响应式设计，完美适配桌面端和移动端，为创作者和观众提供流畅的观看体验。
 
-### 🌟 核心特性
+### 核心特性
 
-- **🚀 高性能后端**：基于 Go + Gin，支持高并发请求处理
-- **📱 响应式前端**：适配所有设备的现代化界面设计
-- **🎯 智能排序算法**：多种排序方式（热门、最新、点赞、播放）
-- **🔔 实时通知**：WebSocket 实时消息推送
-- **🔍 智能搜索**：关键词搜索 + 分类筛选
-- **📊 完整的数据统计**：用户、视频、评论全方位统计
-- **🛡️ 安全可靠**：用户认证、权限控制、文件安全检查
-- **📱 移动优先**：专为移动设备优化的交互体验
+- **高性能后端**：基于 Go + Gin，支持高并发请求处理
+- **响应式前端**：适配所有设备的现代化界面设计
+- **智能排序算法**：多种排序方式（热门、最新、点赞、播放）
+- **实时通知**：WebSocket 实时消息推送
+- **智能搜索**：关键词搜索 + 分类筛选
+- **完整的数据统计**：用户、视频、评论全方位统计
+- **安全可靠**：用户认证、权限控制、文件安全检查
+- **移动优先**：专为移动设备优化的交互体验
 
-## 📋 目录结构
+## 目录结构
 
 ```
 FoxCM/
@@ -52,7 +52,7 @@ FoxCM/
 └── LICENSE               # Apache License 2.0
 ```
 
-## 🚀 快速开始
+## 快速开始
 
 ### 环境要求
 
@@ -65,11 +65,11 @@ FoxCM/
 1. **克隆项目**
 ```bash
 # 从 GitHub 克隆
-git clone https://github.com/ByUsiTeam/FoxCM.git
+git clone https://github.com/Kernivon/FoxCM.git
 cd FoxCM
 
 # 或从 Gitee 克隆
-git clone https://gitee.com/byusi/FoxCM.git
+git clone https://gitee.com/Kernivon/FoxCM.git
 cd FoxCM
 ```
 
@@ -104,7 +104,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o foxcm.exe main.go
 
 首次使用请先注册账户，默认第一个注册用户为普通用户，可通过修改代码设置管理员。
 
-## 🎮 功能演示
+## 功能演示
 
 ### 首页展示
 - 智能排序的视频列表
@@ -142,7 +142,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o foxcm.exe main.go
 - 系统统计（用户数、视频数、评论数）
 - 系统设置（网站标题配置）
 
-## 🔧 配置说明
+## 配置说明
 
 ### 服务器配置
 默认配置在 `main.go` 中设置：
@@ -168,7 +168,7 @@ const (
 - 文件类型验证：严格检查上传文件类型
 - 权限验证：管理员和普通用户权限分离
 
-## 📊 系统架构
+## 系统架构
 
 ### 技术栈
 - **后端框架**：Gin + Go HTTP Server
@@ -192,7 +192,7 @@ FoxCM 采用智能热度排序算法，综合考虑：
 - 评论数（权重×3）
 - 时间衰减（24小时衰减一半）
 
-## 📱 响应式设计
+## 响应式设计
 
 ### 移动端优化
 - **触控友好**：按钮大小适合手指操作
@@ -206,7 +206,7 @@ FoxCM 采用智能热度排序算法，综合考虑：
 - **悬停效果**：鼠标悬停时显示交互效果
 - **固定导航**：顶部导航栏始终可见
 
-## 🔌 API 接口
+## API 接口
 
 ### 公共接口
 | 方法 | 端点 | 描述 |
@@ -227,12 +227,12 @@ FoxCM 采用智能热度排序算法，综合考虑：
 - 消息类型：notification, play_count, like
 - 实时推送：新视频、新评论、点赞通知
 
-## 🚢 部署指南
+## 部署指南
 
 ### 本地开发
 ```bash
 # 1. 克隆项目
-git clone https://github.com/ByUsiTeam/FoxCM.git
+git clone https://github.com/Kernivon/FoxCM.git
 
 # 2. 进入目录
 cd FoxCM
@@ -318,7 +318,7 @@ docker build -t foxcm .
 docker run -d -p 6544:6544 -v ./data:/root/data -v ./static:/root/static --name foxcm foxcm
 ```
 
-## 📈 性能优化
+## 性能优化
 
 ### 已实施的优化
 1. **Go 语言优势**：原生高并发支持，内存占用低
@@ -334,7 +334,7 @@ docker run -d -p 6544:6544 -v ./data:/root/data -v ./static:/root/static --name 
 4. **视频处理**：添加视频转码和缩略图生成
 5. **负载均衡**：多实例部署，Nginx 负载均衡
 
-## 🛠️ 开发指南
+## 开发指南
 
 ### 代码结构
 ```go
@@ -368,7 +368,7 @@ go vet ./...
 go test -bench=.
 ```
 
-## 🔒 安全性
+## 安全性
 
 ### 已实现的安全措施
 - **用户认证**：Session + Cookie 认证机制
@@ -405,12 +405,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-## 🤝 贡献指南
+## 贡献指南
 
 我们欢迎任何形式的贡献！请参考以下步骤：
 
 ### 报告问题
-1. 在 [GitHub Issues](https://github.com/ByUsiTeam/FoxCM/issues) 或 [Gitee Issues](https://gitee.com/byusi/FoxCM/issues) 提交问题
+1. 在 [GitHub Issues](https://github.com/Kernivon/FoxCM/issues) 或 [Gitee Issues](https://gitee.com/Kernivon/FoxCM/issues) 提交问题
 2. 清晰描述问题现象和复现步骤
 3. 提供相关的日志或截图
 
@@ -427,14 +427,14 @@ limitations under the License.
 - 添加适当的测试用例
 - 更新相关文档
 
-## 📞 联系方式
+## 联系方式
 
-- **GitHub**: https://github.com/ByUsiTeam/FoxCM
-- **Gitee**: https://gitee.com/byusi/FoxCM
+- **GitHub**: https://github.com/Kernivon/FoxCM
+- **Gitee**: https://gitee.com/Kernivon/FoxCM
 - **问题反馈**: 请使用 GitHub 或 Gitee 的 Issues 功能
 - **功能建议**: 欢迎提交 Pull Request 或 Feature Request
 
-## 🙏 致谢
+## 致谢
 
 感谢以下开源项目和社区：
 
@@ -445,7 +445,7 @@ limitations under the License.
 
 感谢所有为项目做出贡献的开发者！
 
-## 📈 项目路线图
+## 项目路线图
 
 ### 长期规划
 - [ ] 用户订阅功能
