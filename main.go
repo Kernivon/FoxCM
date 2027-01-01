@@ -38,6 +38,7 @@ type App struct {
 
 	ffmpegLookPath func(string) (string, error)
 	ffmpegRun      func(context.Context, string, ...string) error
+	coinReward     func(min, max int) (int, error)
 }
 
 const (
@@ -78,6 +79,7 @@ func newApp(cfg AppConfig) (*App, error) {
 		uploads:        map[string]*pendingUpload{},
 		ffmpegLookPath: lookupFFmpeg,
 		ffmpegRun:      runFFmpegCommand,
+		coinReward:     secureCoinReward,
 	}
 	app.pruneUploadSessions()
 	return app, nil
@@ -176,6 +178,9 @@ func (a *App) router() *gin.Engine {
 	r.POST("/api/videos/:filename/play", a.handleAPIPlay)
 	r.POST("/api/videos/:filename/like", a.requireAuth(), a.handleAPIToggleVideoLike)
 	r.POST("/api/videos/:filename/favorite", a.requireAuth(), a.handleAPIToggleVideoFavorite)
+	r.POST("/api/videos/:filename/tip", a.requireAuth(), a.handleAPITipVideo)
+	r.GET("/api/coins/me", a.requireAuth(), a.handleAPICoinMe)
+	r.POST("/api/coins/checkin", a.requireAuth(), a.handleAPICheckIn)
 	r.POST("/api/videos/:filename/comments", a.requireAuth(), a.handleAPIAddComment)
 	r.DELETE("/api/videos/:filename/comments/:id", a.requireAuth(), a.handleAPIDeleteComment)
 	r.POST("/api/videos/:filename/comments/:id/like", a.requireAuth(), a.handleAPIToggleCommentLike)
@@ -185,6 +190,7 @@ func (a *App) router() *gin.Engine {
 	admin.GET("/overview", a.handleAdminOverview)
 	admin.GET("/users", a.handleAdminUsers)
 	admin.POST("/users/:id/role", a.handleAdminSetRole)
+	admin.POST("/users/:id/coins", a.handleAdminAdjustCoins)
 	admin.DELETE("/users/:id", a.handleAdminDeleteUser)
 	admin.GET("/videos", a.handleAdminVideos)
 	admin.PUT("/videos/:filename", a.handleAdminUpdateVideo)
@@ -192,6 +198,8 @@ func (a *App) router() *gin.Engine {
 	admin.GET("/comments", a.handleAdminComments)
 	admin.DELETE("/videos/:filename/comments/:id", a.handleAdminDeleteComment)
 	admin.PUT("/settings", a.handleAdminUpdateSettings)
+	admin.PUT("/coins/settings", a.handleAdminUpdateCoinConfig)
+	admin.GET("/coins/transactions", a.handleAdminCoinTransactions)
 	admin.POST("/webdav/test", a.handleAdminTestWebDAV)
 
 	r.NoRoute(a.handleNotFound)

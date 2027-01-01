@@ -46,6 +46,11 @@ type User struct {
 	AvatarURL  string `json:"avatar_url,omitempty"`
 	CreatedAt  string `json:"created_at"`
 	LastLogin  string `json:"last_login"`
+	// Coins is the user's spendable balance. Check-in rewards, tipping and
+	// administrator adjustments are recorded in coin_transactions.json.
+	Coins            int    `json:"coins"`
+	LastCheckInDate  string `json:"last_checkin_date,omitempty"`
+	CheckInStreak    int    `json:"checkin_streak,omitempty"`
 
 	legacyNumericID string
 	legacyFormat    bool
@@ -164,6 +169,8 @@ type Video struct {
 	Category         string   `json:"category"`
 	LikedBy          []string `json:"liked_by,omitempty"`
 	FavoritedBy      []string `json:"favorited_by,omitempty"`
+	CoinCount        int      `json:"coin_count,omitempty"`
+	TippedBy         []string `json:"tipped_by,omitempty"`
 }
 
 func (v Video) IsLikedBy(userID string) bool {
@@ -177,6 +184,15 @@ func (v Video) IsLikedBy(userID string) bool {
 
 func (v Video) IsFavoritedBy(userID string) bool {
 	for _, id := range v.FavoritedBy {
+		if id == userID {
+			return true
+		}
+	}
+	return false
+}
+
+func (v Video) IsTippedBy(userID string) bool {
+	for _, id := range v.TippedBy {
 		if id == userID {
 			return true
 		}
@@ -200,6 +216,7 @@ func (v Video) Copy() Video {
 	out := v
 	out.LikedBy = append([]string(nil), v.LikedBy...)
 	out.FavoritedBy = append([]string(nil), v.FavoritedBy...)
+	out.TippedBy = append([]string(nil), v.TippedBy...)
 	return out
 }
 
@@ -212,6 +229,7 @@ func (v *Video) UnmarshalJSON(data []byte) error {
 		UserID      json.RawMessage   `json:"user_id"`
 		LikedBy     []json.RawMessage `json:"liked_by"`
 		FavoritedBy []json.RawMessage `json:"favorited_by"`
+		TippedBy    []json.RawMessage `json:"tipped_by"`
 	}{videoAlias: (*videoAlias)(v)}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
@@ -219,6 +237,7 @@ func (v *Video) UnmarshalJSON(data []byte) error {
 	v.UserID = storedUserReference(aux.UserID)
 	v.LikedBy = storedUserReferences(aux.LikedBy)
 	v.FavoritedBy = storedUserReferences(aux.FavoritedBy)
+	v.TippedBy = storedUserReferences(aux.TippedBy)
 	return nil
 }
 
@@ -369,6 +388,47 @@ func publicMediaOrigin(cfg WebDAVConfig) string {
 type SystemConfig struct {
 	Title  string       `json:"title"`
 	WebDAV WebDAVConfig `json:"webdav"`
+	Coins  CoinConfig   `json:"coins"`
+}
+
+// CoinConfig controls the daily check-in reward range and the price of one tip.
+// Min and Max are inclusive.
+type CoinConfig struct {
+	CheckinMin int `json:"checkin_min"`
+	CheckinMax int `json:"checkin_max"`
+	TipCost    int `json:"tip_cost"`
+}
+
+func DefaultCoinConfig() CoinConfig {
+	return CoinConfig{CheckinMin: 1, CheckinMax: 5, TipCost: 1}
+}
+
+func (c CoinConfig) Valid() bool {
+	return c.CheckinMin >= 1 && c.CheckinMax >= c.CheckinMin && c.CheckinMax <= 10000 && c.TipCost >= 1 && c.TipCost <= 1000
+}
+
+// Normalize replaces an absent/legacy coin config with safe defaults. Partial
+// administrator configuration is preserved so invalid values reach validation
+// instead of being silently rewritten.
+func (c *CoinConfig) Normalize() {
+	if c.CheckinMin == 0 && c.CheckinMax == 0 && c.TipCost == 0 {
+		*c = DefaultCoinConfig()
+	}
+}
+
+// CoinTransaction is an immutable ledger entry. Amount is positive for
+// incoming coins and negative for outgoing coins; Balance is the user's balance
+// immediately after this entry.
+type CoinTransaction struct {
+	ID        int    `json:"id"`
+	UserID    string `json:"user_id"`
+	Username  string `json:"username"`
+	Kind      string `json:"kind"`
+	Amount    int    `json:"amount"`
+	Balance   int    `json:"balance"`
+	Note      string `json:"note,omitempty"`
+	RelatedID string `json:"related_id,omitempty"`
+	CreatedAt string `json:"created_at"`
 }
 
 // legacyWebDAV matches the old split video/cover configuration files.
@@ -382,6 +442,7 @@ type legacyWebDAV struct {
 type systemConfigFile struct {
 	Title       string       `json:"title"`
 	WebDAV      WebDAVConfig `json:"webdav"`
+	Coins       CoinConfig   `json:"coins"`
 	WebDAVVideo legacyWebDAV `json:"webdav_video"`
 	WebDAVCover legacyWebDAV `json:"webdav_cover"`
 }
@@ -416,4 +477,8 @@ type Stats struct {
 	TotalLikes     int   `json:"total_likes"`
 	TotalFavorites int   `json:"total_favorites"`
 	TotalStorage   int64 `json:"total_storage"`
+	CoinsInCirculation   int `json:"coins_in_circulation"`
+	TodayCheckins        int `json:"today_checkins"`
+	TodayCheckinRewards  int `json:"today_checkin_rewards"`
+	TodayTips            int `json:"today_tips"`
 }

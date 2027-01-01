@@ -45,6 +45,7 @@ func (a *App) handleAdminOverview(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"stats": a.store.Stats(),
 		"title": cfg.Title,
+		"coins": cfg.Coins,
 		"webdav": gin.H{
 			"enabled":      cfg.WebDAV.Enabled,
 			"url":          cfg.WebDAV.URL,

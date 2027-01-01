@@ -125,6 +125,9 @@ func (a *App) handlePlay(c *gin.Context) {
 		"VideoFallbackURL":  fallbackURL,
 		"Liked":             logged && video.IsLikedBy(user.ID),
 		"Favorited":         logged && video.IsFavoritedBy(user.ID),
+		"Tipped":            logged && video.IsTippedBy(user.ID),
+		"TipCost":           a.store.Config().Coins.TipCost,
+		"CoinCount":         video.CoinCount,
 		"CanManage":         logged && canManageVideo(user, video),
 		"Comments":          comments,
 		"LoggedIn":          logged,
@@ -172,6 +175,9 @@ func (a *App) handleProfile(c *gin.Context) {
 		"AvatarURL":      profile.AvatarURLPath(),
 		"FavoriteCount":  len(a.store.FavoriteVideos(profile.ID)),
 		"SavedCount":     len(a.store.FavoriteVideos(viewer.ID)),
+		"CoinConfig":     a.store.Config().Coins,
+		"CheckedInToday": logged && viewer.ID == profile.ID && profile.LastCheckInDate == time.Now().Format("2006-01-02"),
+		"CoinTx":         a.store.CoinTransactionsForUser(profile.ID, 12),
 	})
 }
 

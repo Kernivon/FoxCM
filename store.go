@@ -49,6 +49,7 @@ type Store struct {
 	videos        []Video
 	comments      map[string][]Comment
 	config        SystemConfig
+	coinTx        []CoinTransaction
 }
 
 func NewStore(dataDir string) *Store {
@@ -101,6 +102,9 @@ func (s *Store) Load() error {
 		return err
 	}
 	if err := s.loadConfigLocked(); err != nil {
+		return err
+	}
+	if err := s.loadCoinTransactionsLocked(); err != nil {
 		return err
 	}
 	// Persist migrated references before committing the profile format where
@@ -304,7 +308,7 @@ func (s *Store) loadConfigLocked() error {
 		return err
 	}
 	if !found {
-		s.config = SystemConfig{Title: "FoxCM", WebDAV: WebDAVConfig{Root: DefaultWebDAVRoot}}
+		s.config = SystemConfig{Title: "FoxCM", WebDAV: WebDAVConfig{Root: DefaultWebDAVRoot}, Coins: DefaultCoinConfig()}
 		return nil
 	}
 	title := strings.TrimSpace(file.Title)
@@ -327,7 +331,13 @@ func (s *Store) loadConfigLocked() error {
 		log.Printf("警告: 现有 WebDAV 配置无效，已暂时禁用；请在后台重新配置后再启用")
 		dav.Enabled = false
 	}
-	s.config = SystemConfig{Title: title, WebDAV: dav}
+	coins := file.Coins
+	coins.Normalize()
+	if !coins.Valid() {
+		log.Printf("警告: 现有金币配置无效，已恢复默认值")
+		coins = DefaultCoinConfig()
+	}
+	s.config = SystemConfig{Title: title, WebDAV: dav, Coins: coins}
 	return nil
 }
 
@@ -1337,6 +1347,21 @@ func (s *Store) Stats() Stats {
 		st.TotalLikes += v.LikeCount
 		st.TotalFavorites += v.FavoriteCount
 		st.TotalStorage += v.VideoSize + v.CoverSize
+	}
+	for _, u := range s.users {
+		st.CoinsInCirculation += u.Coins
+	}
+	for _, tx := range s.coinTx {
+		if !strings.HasPrefix(tx.CreatedAt, today) {
+			continue
+		}
+		switch tx.Kind {
+		case "checkin":
+			st.TodayCheckins++
+			st.TodayCheckinRewards += tx.Amount
+		case "tip_spend":
+			st.TodayTips++
+		}
 	}
 	return st
 }
