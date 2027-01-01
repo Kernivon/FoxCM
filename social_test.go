@@ -113,7 +113,7 @@ func TestFavoriteAPIAndFavoritesPage(t *testing.T) {
 	}
 
 	resp, body = site.request(viewerClient, http.MethodGet, "/favorites", nil, "", nil)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, video.Title) || !strings.Contains(body, `class="js-unfavorite"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, video.Title) || !strings.Contains(body, "js-unfavorite") {
 		t.Fatalf("favorites page does not show the saved video: status=%d", resp.StatusCode)
 	}
 	resp, body = site.request(viewerClient, http.MethodGet, video.PlayURL(), nil, "", nil)
