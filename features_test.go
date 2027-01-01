@@ -240,11 +240,14 @@ func TestWebDAVProxyRedirectsAndDirectPlayback(t *testing.T) {
 		t.Fatalf("play page: status %d", resp.StatusCode)
 	}
 	direct := publicPrefix + "/FoxCM/videos/video.mp4"
-	if !strings.Contains(body, `src="`+direct+`"`) {
+	if !strings.Contains(body, `data-play-url="`+direct+`"`) {
 		t.Fatalf("player does not use the public download URL %q: %s", direct, body)
 	}
-	if !strings.Contains(body, `data-fallback-src="/media/videos/video.mp4"`) {
+	if !strings.Contains(body, `data-fallback-url="/media/videos/video.mp4"`) {
 		t.Fatalf("player is missing the proxy fallback URL")
+	}
+	if !strings.Contains(body, `data-poster="/media/covers/`) {
+		t.Fatalf("player is missing its cover poster")
 	}
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "media-src 'self' https: http:") {
 		t.Fatalf("CSP does not allow direct/CDN video playback: %q", csp)

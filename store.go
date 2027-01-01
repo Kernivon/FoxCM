@@ -1093,10 +1093,9 @@ func (s *Store) CommentsForVideo(filename string) []Comment {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	idx := s.videoIndexLocked(filename)
-	if idx < 0 {
-		return []Comment{}
+	if idx >= 0 {
+		filename = s.videos[idx].VideoFilename
 	}
-	filename = s.videos[idx].VideoFilename
 	list := s.comments[filename]
 	out := make([]Comment, len(list))
 	for i, c := range list {

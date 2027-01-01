@@ -670,7 +670,7 @@ func TestUnifiedWebDAVUploadStreamAndDelete(t *testing.T) {
 	_, _ = cw.Write(png)
 	_ = mw.Close()
 	resp, body = site.request(client, http.MethodPost, "/upload", &form, mw.FormDataContentType(), nil)
-	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/play/v_") {
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/play/FCV-") {
 		t.Fatalf("upload: status %d location %q body %s", resp.StatusCode, resp.Header.Get("Location"), body)
 	}
 	videos := site.app.store.Videos()
