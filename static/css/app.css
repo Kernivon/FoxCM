@@ -34,6 +34,11 @@
   color-scheme: light;
 }
 
+* {
+  word-wrap: break-word;
+  -webkit-tap-highlight-color: transparent;
+}
+
 html[data-theme="dark"] {
   --bg: #111315;
   --bg-elev: #151719;
