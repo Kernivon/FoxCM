@@ -1,0 +1,48 @@
+{{define "content"}}
+<section class="page-section container favorites-page">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">MY LIBRARY</span>
+      <h1>我的收藏</h1>
+      <p>收藏的视频会集中显示在这里，共 <strong id="favorites-total">{{.Total}}</strong> 个。</p>
+    </div>
+    <a href="/search" class="btn btn-secondary">发现更多视频</a>
+  </div>
+
+  <div id="video-list" class="video-list-region">
+    {{if .Videos}}
+      <div class="video-grid">
+        {{range .Videos}}
+          <div class="video-card-wrap favorite-card-wrap">
+            {{template "videoCard" .}}
+            <div class="favorite-card-actions">
+              <button type="button" class="btn btn-secondary btn-xs js-unfavorite" data-video="{{.PublicID}}" aria-pressed="true">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3.8 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+                取消收藏
+              </button>
+            </div>
+          </div>
+        {{end}}
+      </div>
+
+      {{if gt .TotalPages 1}}
+        <nav class="pager" aria-label="分页">
+          {{if .HasPrev}}<a class="btn btn-ghost btn-sm" href="/favorites?page={{.PrevPage}}#video-list">← 上一页</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">← 上一页</span>{{end}}
+          <span class="pager-info">第 {{.Page}} / {{.TotalPages}} 页</span>
+          {{if .HasNext}}<a class="btn btn-ghost btn-sm" href="/favorites?page={{.NextPage}}#video-list">下一页 →</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">下一页 →</span>{{end}}
+        </nav>
+      {{end}}
+    {{else}}
+      <div class="empty-state">
+        <span class="empty-star" aria-hidden="true">☆</span>
+        <h3>收藏夹还是空的</h3>
+        <p>在播放页点击“收藏”，喜欢的视频就会出现在这里，方便随时回看。</p>
+        <div class="empty-actions">
+          <a href="/" class="btn btn-primary">去发现视频</a>
+          <a href="/search" class="btn btn-secondary">搜索视频</a>
+        </div>
+      </div>
+    {{end}}
+  </div>
+</section>
+{{end}}

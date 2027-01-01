@@ -265,6 +265,80 @@
     });
   });
 
+  // Confirmation for destructive forms ---------------------------------------
+  document.addEventListener('submit', (event) => {
+    const form = event.target instanceof Element ? event.target.closest('form[data-confirm]') : null;
+    if (!form) return;
+    if (!window.confirm(form.dataset.confirm || '确定执行此操作吗？')) event.preventDefault();
+  });
+
+  // Share dialog -------------------------------------------------------------
+  const shareDialog = document.getElementById('share-dialog');
+  const shareOpenButton = document.getElementById('share-button');
+  if (shareDialog && shareOpenButton) {
+    const shareTitle = shareDialog.dataset.shareTitle || document.title;
+    const shareUrl = window.location.href.split('#')[0];
+    const shareUrlInput = shareDialog.querySelector('#share-url');
+    if (shareUrlInput) shareUrlInput.value = shareUrl;
+
+    const networkLinks = {
+      qq: `https://connect.qq.com/widget/shareqq/index.html?url=${encodeURIComponent(shareUrl)}&title=${encodeURIComponent(shareTitle)}`,
+      weibo: `https://service.weibo.com/share/share.php?url=${encodeURIComponent(shareUrl)}&title=${encodeURIComponent(shareTitle)}`,
+    };
+    shareDialog.querySelectorAll('[data-share-network]').forEach((link) => {
+      const target = networkLinks[link.dataset.shareNetwork];
+      if (target) link.href = target;
+    });
+
+    const nativeShare = shareDialog.querySelector('#share-native');
+    if (nativeShare && typeof navigator.share === 'function') nativeShare.hidden = false;
+    const closeShare = () => {
+      if (typeof shareDialog.close === 'function') shareDialog.close();
+      else shareDialog.removeAttribute('open');
+    };
+    shareOpenButton.addEventListener('click', () => {
+      if (typeof shareDialog.showModal === 'function') shareDialog.showModal();
+      else shareDialog.setAttribute('open', '');
+    });
+    shareDialog.querySelectorAll('[data-close-dialog]').forEach((button) => {
+      button.addEventListener('click', closeShare);
+    });
+    shareDialog.addEventListener('click', (event) => {
+      if (event.target === shareDialog) closeShare();
+    });
+    shareDialog.addEventListener('click', async (event) => {
+      const action = event.target instanceof Element ? event.target.closest('[data-share-action]') : null;
+      if (!action) return;
+      const type = action.dataset.shareAction;
+      if (type === 'native') {
+        if (typeof navigator.share !== 'function') {
+          toast('当前浏览器不支持系统分享，请复制链接', 'info');
+          return;
+        }
+        try {
+          await navigator.share({ title: shareTitle, text: `《${shareTitle}》`, url: shareUrl });
+          closeShare();
+        } catch (error) {
+          if (!error || error.name !== 'AbortError') toast('系统分享未能完成，请复制链接', 'error');
+        }
+      } else if (type === 'copy-link') {
+        try {
+          await copyText(shareUrl);
+          toast('视频链接已复制', 'success');
+        } catch (_) {
+          toast('复制失败，请手动复制链接', 'error');
+        }
+      } else if (type === 'copy-text') {
+        try {
+          await copyText(`《${shareTitle}》\n${shareUrl}`);
+          toast('标题和链接已复制', 'success');
+        } catch (_) {
+          toast('复制失败，请手动复制链接', 'error');
+        }
+      }
+    });
+  }
+
   // Two-stage upload: cover first, then video ---------------------------------
   function initUploadForm(form) {
     const progress = document.getElementById('upload-progress');
@@ -612,14 +686,38 @@
           likeButton.setAttribute('aria-pressed', String(liked));
           likeButton.classList.toggle('is-liked', liked);
           const label = likeButton.querySelector('.like-label');
-          if (label) label.textContent = liked ? '已喜欢' : '喜欢';
+          if (label) label.textContent = liked ? '已点赞' : '点赞';
           const count = document.getElementById('like-count');
           if (count && typeof data.like_count === 'number') count.textContent = formatNumber(data.like_count);
-          toast(liked ? '已添加到喜欢' : '已取消喜欢', 'success', 2000);
+          toast(liked ? '已点赞' : '已取消点赞', 'success', 2000);
         } catch (error) {
           toast(error.message || '操作失败，请稍后再试', 'error');
         } finally {
           likeButton.disabled = false;
+        }
+      });
+    }
+
+    const favoriteButton = document.getElementById('favorite-button');
+    if (favoriteButton) {
+      favoriteButton.addEventListener('click', async () => {
+        if (favoriteButton.disabled) return;
+        favoriteButton.disabled = true;
+        try {
+          const data = await api(`/api/videos/${encodedVideo}/favorite`, { method: 'POST' });
+          const favorited = Boolean(data.favorited);
+          favoriteButton.dataset.favorited = String(favorited);
+          favoriteButton.setAttribute('aria-pressed', String(favorited));
+          favoriteButton.classList.toggle('is-favorited', favorited);
+          const label = favoriteButton.querySelector('.favorite-label');
+          if (label) label.textContent = favorited ? '已收藏' : '收藏';
+          const count = document.getElementById('favorite-count');
+          if (count && typeof data.favorite_count === 'number') count.textContent = formatNumber(data.favorite_count);
+          toast(favorited ? '已添加到收藏' : '已取消收藏', 'success', 2000);
+        } catch (error) {
+          toast(error.message || '操作失败，请稍后再试', 'error');
+        } finally {
+          favoriteButton.disabled = false;
         }
       });
     }
@@ -687,6 +785,28 @@
         }
       });
     }
+  }
+
+  // Favorites page -----------------------------------------------------------
+  const favoritesPage = document.querySelector('.favorites-page');
+  if (favoritesPage) {
+    favoritesPage.addEventListener('click', async (event) => {
+      const button = event.target instanceof Element ? event.target.closest('.js-unfavorite') : null;
+      if (!button || button.disabled) return;
+      button.disabled = true;
+      try {
+        const data = await api(`/api/videos/${encodeURIComponent(button.dataset.video)}/favorite`, { method: 'POST' });
+        if (data.favorited) {
+          button.disabled = false;
+          return;
+        }
+        toast('已取消收藏', 'success', 1800);
+        window.setTimeout(() => window.location.reload(), 250);
+      } catch (error) {
+        button.disabled = false;
+        toast(error.message || '操作失败，请稍后再试', 'error');
+      }
+    });
   }
 
   // Admin console -----------------------------------------------------------

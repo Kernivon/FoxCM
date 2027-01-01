@@ -7,6 +7,18 @@
   <meta name="color-scheme" content="light dark">
   {{if .CSRF}}<meta name="csrf-token" content="{{.CSRF}}">{{end}}
   <title>{{if .Title}}{{.Title}} · {{end}}{{.SiteTitle}}</title>
+  {{if .MetaDescription}}<meta name="description" content="{{.MetaDescription}}">{{end}}
+  {{if .CanonicalURL}}<link rel="canonical" href="{{.CanonicalURL}}">{{end}}
+  {{if .OGTitle}}<meta property="og:title" content="{{.OGTitle}}">{{end}}
+  {{if .OGTitle}}<meta property="og:site_name" content="{{.SiteTitle}}">{{end}}
+  {{if .MetaDescription}}<meta property="og:description" content="{{.MetaDescription}}">{{end}}
+  {{if .OGType}}<meta property="og:type" content="{{.OGType}}">{{end}}
+  {{if .OGImage}}<meta property="og:image" content="{{.OGImage}}">{{end}}
+  {{if .CanonicalURL}}<meta property="og:url" content="{{.CanonicalURL}}">{{end}}
+  {{if .OGTitle}}<meta name="twitter:card" content="summary_large_image">{{end}}
+  {{if .OGTitle}}<meta name="twitter:title" content="{{.OGTitle}}">{{end}}
+  {{if .MetaDescription}}<meta name="twitter:description" content="{{.MetaDescription}}">{{end}}
+  {{if .OGImage}}<meta name="twitter:image" content="{{.OGImage}}">{{end}}
   <link rel="icon" type="image/png" href="/static/favicon.png">
   <link rel="stylesheet" href="/static/css/app.css">
   <script src="/static/js/app.js" defer></script>
@@ -26,6 +38,7 @@
         <a href="/" class="nav-link{{if eq .CurrentPath "/"}} is-active{{end}}">首页</a>
         <a href="/search" class="nav-link{{if eq .CurrentPath "/search"}} is-active{{end}}">发现</a>
         {{if .LoggedIn}}<a href="/upload" class="nav-link{{if eq .CurrentPath "/upload"}} is-active{{end}}">上传</a>{{end}}
+        {{if .LoggedIn}}<a href="/favorites" class="nav-link{{if eq .CurrentPath "/favorites"}} is-active{{end}}">收藏</a>{{end}}
         {{if .IsAdmin}}<a href="/admin" class="nav-link{{if eq .CurrentPath "/admin"}} is-active{{end}}">管理</a>{{end}}
       </nav>
 
@@ -60,6 +73,7 @@
                 {{if .CurrentUser.Email}}<span>{{.CurrentUser.Email}}</span>{{end}}
               </div>
               <a href="/user/{{.CurrentUser.ID}}" class="dropdown-link">个人主页</a>
+              <a href="/favorites" class="dropdown-link">我的收藏</a>
               <a href="/upload" class="dropdown-link">上传视频</a>
               {{if .IsAdmin}}<a href="/admin" class="dropdown-link">管理后台</a>{{end}}
               <form action="/logout" method="post">
@@ -104,6 +118,7 @@
         <a href="/">首页</a>
         <a href="/search">发现</a>
         {{if .LoggedIn}}<a href="/upload">上传视频</a>{{end}}
+        {{if .LoggedIn}}<a href="/favorites">我的收藏</a>{{end}}
       </div>
       <p class="footer-copy">© {{.CurrentYear}} {{.SiteTitle}} · FoxCM {{appVersion}} · 媒体存储：WebDAV · 登录服务：Cdifit</p>
     </div>
@@ -130,7 +145,9 @@
       <span>{{timeAgo .CreatedAt}}</span>
     </div>
     <div class="video-stats">
-      <span>喜欢 {{formatCount .LikeCount}}</span>
+      <span>点赞 {{formatCount .LikeCount}}</span>
+      <span class="dot">·</span>
+      <span>收藏 {{formatCount .FavoriteCount}}</span>
       <span class="dot">·</span>
       <span>{{formatBytes .VideoSize}}</span>
     </div>

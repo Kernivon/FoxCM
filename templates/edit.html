@@ -1,0 +1,84 @@
+{{define "content"}}
+<section class="page-section container">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">CREATOR STUDIO</span>
+      <h1>编辑视频</h1>
+      <p>修改标题、分类和简介。视频与封面文件会保留，更新后会回到播放页。</p>
+    </div>
+    <a href="{{.Video.PlayURL}}" class="btn btn-secondary">返回播放页</a>
+  </div>
+
+  <div class="upload-layout">
+    <form class="card upload-form edit-form" action="/video/{{.Video.PublicID}}/edit" method="post">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      {{if .Error}}<div class="alert alert-error" role="alert"><span>{{.Error}}</span></div>{{end}}
+
+      <div class="form-group">
+        <label class="form-label" for="title">视频标题 <span class="required">*</span></label>
+        <input class="form-control form-control-lg" id="title" name="title" type="text" value="{{.FormTitle}}" maxlength="100" placeholder="输入视频标题" required>
+        <span class="form-hint">最多 100 个字符</span>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="category">分类</label>
+          <select class="form-control" id="category" name="category">
+            {{range .Categories}}
+              <option value="{{.}}" {{if eq . $.FormCategory}}selected{{end}}>{{.}}</option>
+            {{end}}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">作品编号</label>
+          <div class="storage-badge">
+            <code class="fcv-code">{{.Video.FCVID}}</code>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="description">视频描述</label>
+        <textarea class="form-control" id="description" name="description" rows="7" maxlength="5000" placeholder="简单介绍视频内容（可选）">{{.FormDescription}}</textarea>
+        <span class="form-hint">最多 5000 个字符</span>
+      </div>
+
+      <div class="upload-actions">
+        <div class="edit-form-actions">
+          <a href="{{.Video.PlayURL}}" class="btn btn-secondary">取消</a>
+          <button type="submit" class="btn btn-primary">保存修改</button>
+        </div>
+        <p class="form-hint">标题、分类和简介会立即展示在播放页、搜索和列表中。</p>
+      </div>
+    </form>
+
+    <aside class="upload-side edit-side">
+      <div class="card edit-preview-card">
+        <div class="edit-cover">
+          <img src="{{.Video.CoverURLPath}}" alt="{{.Video.Title}} 的封面">
+          <span class="video-category">{{.Video.Category}}</span>
+        </div>
+        <div class="edit-preview-body">
+          <h3>当前作品</h3>
+          <p class="edit-preview-title">{{.Video.Title}}</p>
+          <dl class="info-list">
+            <div><dt>上传者</dt><dd>{{.Video.Uploader}}</dd></div>
+            <div><dt>发布时间</dt><dd>{{.Video.CreatedAt}}</dd></div>
+            <div><dt>文件大小</dt><dd>{{formatBytes .Video.VideoSize}}</dd></div>
+            <div><dt>互动数据</dt><dd>{{.Video.PlayCount}} 播放 · {{.Video.LikeCount}} 点赞 · {{.Video.FavoriteCount}} 收藏</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="card danger-zone">
+        <h3>删除视频</h3>
+        <p>删除后视频、封面、评论以及相关的点赞和收藏记录会一并移除，且无法恢复。</p>
+        <form action="/video/{{.Video.PublicID}}/delete" method="post" data-confirm="确定删除《{{.Video.Title}}》吗？视频和封面将一并清理，且无法恢复。">
+          <input type="hidden" name="_csrf" value="{{.CSRF}}">
+          <button type="submit" class="btn btn-danger-ghost btn-full">删除这个视频</button>
+        </form>
+      </div>
+    </aside>
+  </div>
+</section>
+{{end}}

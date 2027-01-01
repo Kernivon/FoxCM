@@ -27,21 +27,51 @@
           <div class="detail-actions">
             {{if .LoggedIn}}
               <button type="button" class="btn btn-like{{if .Liked}} is-liked{{end}}" id="like-button" data-liked="{{.Liked}}" aria-pressed="{{.Liked}}">
-                <span aria-hidden="true">♥</span>
-                <span class="like-label">{{if .Liked}}已喜欢{{else}}喜欢{{end}}</span>
-                <span id="like-count">{{.Video.LikeCount}}</span>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                <span class="like-label">{{if .Liked}}已点赞{{else}}点赞{{end}}</span>
+                <span id="like-count" class="action-count">{{.Video.LikeCount}}</span>
+              </button>
+              <button type="button" class="btn btn-favorite{{if .Favorited}} is-favorited{{end}}" id="favorite-button" data-favorited="{{.Favorited}}" aria-pressed="{{.Favorited}}">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3.8 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+                <span class="favorite-label">{{if .Favorited}}已收藏{{else}}收藏{{end}}</span>
+                <span id="favorite-count" class="action-count">{{.Video.FavoriteCount}}</span>
               </button>
             {{else}}
               <a class="btn btn-like" href="/login?next={{urlquery .Video.PlayURL}}">
-                <span aria-hidden="true">♥</span> <span>{{.Video.LikeCount}}</span>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                <span>点赞</span><span class="action-count">{{.Video.LikeCount}}</span>
+              </a>
+              <a class="btn btn-favorite" href="/login?next={{urlquery .Video.PlayURL}}">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3.8 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+                <span>收藏</span><span class="action-count">{{.Video.FavoriteCount}}</span>
               </a>
             {{end}}
-            <button type="button" class="btn btn-ghost" data-copy title="复制当前页面链接">
+            <button type="button" class="btn btn-ghost" id="share-button" data-share-open title="分享这个视频">
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1.2-1.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
               分享
             </button>
           </div>
         </div>
+        {{if .CanManage}}
+          <div class="owner-toolbar">
+            <div class="owner-toolbar-info">
+              <span class="owner-toolbar-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m13.5 6.5 4 4" stroke="currentColor" stroke-width="1.7"/></svg>
+              </span>
+              <div>
+                <strong>创作者管理</strong>
+                <span>这是你上传的作品，可以编辑信息或删除视频。</span>
+              </div>
+            </div>
+            <div class="owner-toolbar-actions">
+              <a href="/video/{{.Video.PublicID}}/edit" class="btn btn-secondary btn-sm">编辑视频</a>
+              <form action="/video/{{.Video.PublicID}}/delete" method="post" data-confirm="确定删除《{{.Video.Title}}》吗？视频和封面将一并清理，且无法恢复。">
+                <input type="hidden" name="_csrf" value="{{.CSRF}}">
+                <button type="submit" class="btn btn-danger-ghost btn-sm">删除视频</button>
+              </form>
+            </div>
+          </div>
+        {{end}}
         <div class="video-description">
           {{if .Video.Description}}{{.Video.Description}}{{else}}暂无简介。{{end}}
         </div>
@@ -70,7 +100,7 @@
           </form>
         {{else}}
           <div class="comment-login-prompt">
-            <span>登录后可以发表评论和喜欢视频。</span>
+            <span>登录后可以发表评论、点赞和收藏视频。</span>
             <a class="btn btn-secondary btn-sm" href="/login?next={{urlquery .Video.PlayURL}}">登录</a>
           </div>
         {{end}}
@@ -141,4 +171,44 @@
     </aside>
   </div>
 </section>
+
+<dialog class="modal share-modal" id="share-dialog" aria-labelledby="share-dialog-title" data-share-title="{{.Video.Title}}">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h2 id="share-dialog-title">分享视频</h2>
+        <p class="share-dialog-sub">把《{{.Video.Title}}》分享给朋友</p>
+      </div>
+      <button type="button" class="icon-btn modal-close" data-close-dialog aria-label="关闭分享窗口">×</button>
+    </div>
+    <div class="modal-body">
+      <label class="form-label" for="share-url">视频链接</label>
+      <div class="share-link-row">
+        <input class="form-control" id="share-url" type="text" readonly value="">
+        <button type="button" class="btn btn-primary" data-share-action="copy-link">复制链接</button>
+      </div>
+      <div class="share-options">
+        <button type="button" class="share-option" id="share-native" data-share-action="native" hidden>
+          <span class="share-option-icon" aria-hidden="true">↗</span>
+          <span><strong>系统分享</strong><small>发送到其他应用</small></span>
+        </button>
+        <button type="button" class="share-option" data-share-action="copy-text">
+          <span class="share-option-icon" aria-hidden="true">⧉</span>
+          <span><strong>复制标题和链接</strong><small>适合直接粘贴到聊天窗口</small></span>
+        </button>
+        <a class="share-option" href="https://connect.qq.com/widget/shareqq/index.html" target="_blank" rel="noopener noreferrer" data-share-network="qq">
+          <span class="share-option-icon share-icon-qq" aria-hidden="true">Q</span>
+          <span><strong>分享到 QQ</strong><small>打开 QQ 分享页面</small></span>
+        </a>
+        <a class="share-option" href="https://service.weibo.com/share/share.php" target="_blank" rel="noopener noreferrer" data-share-network="weibo">
+          <span class="share-option-icon share-icon-weibo" aria-hidden="true">微</span>
+          <span><strong>分享到微博</strong><small>发布到微博动态</small></span>
+        </a>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-secondary" data-close-dialog>关闭</button>
+    </div>
+  </div>
+</dialog>
 {{end}}

@@ -11,26 +11,57 @@
         {{if .IsSelf}}<span>{{.ProfileUser.Email}}</span>{{end}}
         <span>加入于 {{.ProfileUser.CreatedAt}}</span>
         <span>{{.VideoCount}} 个视频作品</span>
+        {{if .IsSelf}}<span>已收藏 {{.SavedCount}} 个视频</span>{{end}}
       </div>
     </div>
+  </div>
+
+  <div class="profile-stats" aria-label="创作者数据">
+    <div class="profile-stat"><span>作品</span><strong>{{.VideoCount}}</strong></div>
+    <div class="profile-stat"><span>累计播放</span><strong>{{.TotalPlays}}</strong></div>
+    <div class="profile-stat"><span>获赞</span><strong>{{.TotalLikes}}</strong></div>
+    <div class="profile-stat"><span>被收藏</span><strong>{{.TotalFavorites}}</strong></div>
   </div>
 
   <div class="section-head">
     <div>
       <h2>视频作品</h2>
     </div>
-    {{if .IsSelf}}<a href="/upload" class="btn btn-primary btn-sm">上传新视频</a>{{end}}
+    {{if .IsSelf}}
+      <div class="section-actions">
+        <a href="/favorites" class="btn btn-secondary btn-sm">我的收藏 <span class="count-pill">{{.SavedCount}}</span></a>
+        <a href="/upload" class="btn btn-primary btn-sm">上传新视频</a>
+      </div>
+    {{end}}
   </div>
 
   {{if .Videos}}
     <div class="video-grid">
-      {{range .Videos}}{{template "videoCard" .}}{{end}}
+      {{range .Videos}}
+        <div class="video-card-wrap">
+          {{template "videoCard" .}}
+          {{if $.IsSelf}}
+            <div class="owner-card-actions">
+              <a href="/video/{{.PublicID}}/edit" class="btn btn-secondary btn-xs">编辑</a>
+              <form action="/video/{{.PublicID}}/delete" method="post" data-confirm="确定删除《{{.Title}}》吗？视频和封面将一并清理，且无法恢复。">
+                <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+                <button type="submit" class="btn btn-danger-ghost btn-xs">删除</button>
+              </form>
+            </div>
+          {{end}}
+        </div>
+      {{end}}
     </div>
   {{else}}
     <div class="empty-state">
       <h3>还没有视频</h3>
       <p>{{if .IsSelf}}上传视频后会显示在这里。{{else}}该用户还没有发布视频。{{end}}</p>
-      {{if .IsSelf}}<a href="/upload" class="btn btn-primary">上传视频</a>{{end}}
+      {{if .IsSelf}}
+        <div class="empty-actions">
+          <a href="/upload" class="btn btn-primary">上传视频</a>
+          <a href="/favorites" class="btn btn-secondary">我的收藏</a>
+        </div>
+      {{end}}
     </div>
   {{end}}
 </section>
