@@ -375,14 +375,14 @@
       return error;
     };
 
-    const setStep = (name, state) => {
+    const setStep = (name, state, statusText) => {
       const element = stepElements[name];
       if (!element) return;
       element.classList.remove('is-active', 'is-done', 'is-error');
       if (state) element.classList.add(`is-${state}`);
       const label = element.querySelector('.upload-step-state');
       if (label) {
-        label.textContent = state === 'active' ? '上传中' : state === 'done' ? '完成' : state === 'error' ? '失败' : '等待';
+        label.textContent = statusText || (state === 'active' ? '上传中' : state === 'done' ? '完成' : state === 'error' ? '失败' : '等待');
       }
     };
 
@@ -439,11 +439,14 @@
       if (uploading) return;
       const cover = coverInput && coverInput.files && coverInput.files[0];
       const video = videoInput && videoInput.files && videoInput.files[0];
-      if (!cover || !video) {
-        toast('请选择封面图片和视频文件', 'error');
+      const coverRequired = Boolean(coverInput && coverInput.required);
+      const autoCover = !cover;
+      if (!video || (!cover && coverRequired)) {
+        toast(coverRequired ? '请选择封面图片和视频文件' : '请选择视频文件', 'error');
         return;
       }
       for (const input of [coverInput, videoInput]) {
+        if (!input) continue;
         const max = Number(input.dataset.maxSize || 0);
         const file = input.files && input.files[0];
         if (file && max > 0 && file.size > max) {
@@ -466,36 +469,47 @@
       }
       if (cancelButton) cancelButton.hidden = false;
       Object.keys(stepElements).forEach((name) => setStep(name, ''));
-      setStep('cover', 'active');
-      updateProgress(0, '正在上传封面', '准备封面数据…');
+      if (autoCover) {
+        setStep('cover', 'done', '自动生成');
+        updateProgress(0, '正在上传视频', '未选择封面，视频上传后将自动截取');
+      } else {
+        setStep('cover', 'active');
+        updateProgress(0, '正在上传封面', '准备封面数据…');
+      }
 
       try {
         const coverBody = new FormData();
         coverBody.append('title', titleInput ? titleInput.value.trim() : '');
         coverBody.append('category', categoryInput ? categoryInput.value : '');
         coverBody.append('description', descriptionInput ? descriptionInput.value.trim() : '');
-        coverBody.append('cover', cover, cover.name);
+        if (cover) coverBody.append('cover', cover, cover.name);
         const initData = await uploadBody('/api/uploads', coverBody, (loaded, total) => {
+          if (!cover) return;
           const percent = Math.round((loaded / total) * 15);
           updateProgress(percent, '正在上传封面', `${formatBytes(loaded)} / ${formatBytes(total)}`);
         });
         if (cancelRequested) throw abortedError();
         session = initData;
-        setStep('cover', 'done');
+        setStep('cover', 'done', autoCover ? '自动生成' : '完成');
         setStep('video', 'active');
         currentStep = 'video';
-        updateProgress(15, '正在上传视频', `视频编号 ${initData.fcv_id} · 准备数据…`);
+        updateProgress(15, '正在上传视频', autoCover ? `视频编号 ${initData.fcv_id} · 上传后将自动截取封面` : `视频编号 ${initData.fcv_id} · 准备数据…`);
 
         const videoBody = new FormData();
         videoBody.append('video', video, video.name);
         const result = await uploadBody(`/api/uploads/${encodeURIComponent(initData.upload_id)}/video`, videoBody, (loaded, total) => {
           const ratio = loaded / total;
           const percent = 15 + Math.round(ratio * 85);
-          updateProgress(ratio >= 1 ? 99 : Math.min(99, percent), '正在上传视频', `${formatBytes(loaded)} / ${formatBytes(total)} · ${initData.fcv_id}`);
+          if (ratio >= 1) {
+            updateProgress(99, autoCover ? '正在生成封面' : '正在上传视频', autoCover ? 'FFmpeg 正在从视频中截取封面…' : `${formatBytes(loaded)} / ${formatBytes(total)} · ${initData.fcv_id}`);
+          } else {
+            updateProgress(Math.min(99, percent), '正在上传视频', `${formatBytes(loaded)} / ${formatBytes(total)} · ${initData.fcv_id}`);
+          }
         });
         if (cancelRequested) throw abortedError();
         finished = true;
         session = null;
+        setStep('cover', 'done', autoCover ? '自动生成' : '完成');
         setStep('video', 'done');
         setStep('finish', 'done');
         currentStep = 'finish';

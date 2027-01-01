@@ -3,7 +3,11 @@
   <div class="page-heading">
     <div>
       <h1>上传视频</h1>
-      <p>填写视频信息，先上传封面，再上传视频。</p>
+      {{if .FFmpegAvailable}}
+      <p>填写视频信息并上传视频；未选择封面时，将使用 FFmpeg 自动截取视频首帧。</p>
+      {{else}}
+      <p>填写视频信息，上传封面和视频。当前服务器未检测到 FFmpeg，必须选择封面图片。</p>
+      {{end}}
     </div>
     <a href="/" class="btn btn-ghost">返回首页</a>
   </div>
@@ -45,9 +49,12 @@
 
       <div class="file-grid">
         <div class="form-group">
-          <label class="form-label" for="cover-file">封面图片 <span class="required">*</span></label>
+          <label class="form-label" for="cover-file">
+            封面图片
+            {{if .FFmpegAvailable}}<span class="optional">可选 · 未选择时自动截取</span>{{else}}<span class="required">*</span>{{end}}
+          </label>
           <label class="file-drop file-drop-cover" for="cover-file" data-drop>
-            <input class="sr-only" id="cover-file" name="cover" type="file" accept="image/jpeg,image/png,image/gif,image/webp,.jpg,.jpeg,.png,.gif,.webp" data-file-name="#cover-file-name" data-cover-preview="#cover-preview" data-max-size="{{.MaxCoverBytes}}" required>
+            <input class="sr-only" id="cover-file" name="cover" type="file" accept="image/jpeg,image/png,image/gif,image/webp,.jpg,.jpeg,.png,.gif,.webp" data-file-name="#cover-file-name" data-cover-preview="#cover-preview" data-max-size="{{.MaxCoverBytes}}"{{if not .FFmpegAvailable}} required{{end}}>
             <img id="cover-preview" class="cover-preview is-hidden" alt="封面预览">
             <span class="file-drop-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="5" width="17" height="14" rx="3" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path d="m4.5 17 4.7-4.3 3.1 2.7 2.6-2.2 4.6 4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -56,6 +63,11 @@
             <span class="file-drop-hint">JPG / PNG / GIF / WebP · 最大 10 MB</span>
           </label>
           <p class="file-name" id="cover-file-name">尚未选择封面图片</p>
+          {{if .FFmpegAvailable}}
+          <p class="form-hint" id="cover-auto-hint">不选择封面时，将使用 FFmpeg 自动截取视频首帧。</p>
+          {{else}}
+          <p class="form-hint" id="cover-auto-hint">当前服务器未检测到 FFmpeg，必须上传封面图片。</p>
+          {{end}}
         </div>
 
         <div class="form-group">
@@ -101,7 +113,7 @@
       <div class="card tip-card">
         <h3>上传说明</h3>
         <ul class="tip-list">
-          <li><div><strong>封面</strong><p>建议使用清晰的横版图片，能够准确表示视频内容。</p></div></li>
+          <li><div><strong>封面</strong><p>{{if .FFmpegAvailable}}建议上传清晰的横版图片；不选择时，服务器会使用 FFmpeg 自动截取视频首帧。{{else}}建议使用清晰的横版图片。当前服务器未检测到 FFmpeg，必须上传封面图片。{{end}}</p></div></li>
           <li><div><strong>标题</strong><p>填写能概括视频主题的简短标题。</p></div></li>
           <li><div><strong>分类与简介</strong><p>有助于观众搜索和了解视频。</p></div></li>
         </ul>

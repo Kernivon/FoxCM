@@ -1,4 +1,4 @@
-# FoxCM 3.1.3
+# FoxCM 3.1.4
 
 FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与播放、搜索、点赞、收藏、分享、个人主页，以及带统计、编辑和存储管理能力的后台。上传者可以编辑或删除自己的作品，管理员保留全站管理权限。账号认证统一交给 [Cdifit](https://docs.cdifit.com)（密码登录、两步验证、OAuth），站点本身不保存用户密码。
 
@@ -69,13 +69,15 @@ Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2F
 
 ### 上传与播放
 
-登录后进入 `/upload`，填写标题、分类和简介并选择封面与视频。封面会先上传到 `covers/<UUID>.<扩展名>`，视频随后上传到 `videos/<UUID>.<扩展名>`，页面实时显示各阶段进度，完成前可取消并清理临时文件。作品记录额外生成形如 `FCV-<12 位十六进制>` 的公开视频 ID，播放页地址为 `/play/FCV-...`；实际媒体文件仍使用 UUID 命名，避免泄露原始文件名。
+登录后进入 `/upload`，填写标题、分类和简介并选择封面与视频。手动选择的封面会先上传到 `covers/<UUID>.<扩展名>`，视频随后上传到 `videos/<UUID>.<扩展名>`，页面实时显示各阶段进度，完成前可取消并清理临时文件。作品记录额外生成形如 `FCV-<12 位十六进制>` 的公开视频 ID，播放页地址为 `/play/FCV-...`；实际媒体文件仍使用 UUID 命名，避免泄露原始文件名。
+
+封面支持两种方式：如果服务器 `PATH` 中可以找到 `ffmpeg`，上传页的封面为可选项；未选择封面时，FoxCM 会在视频上传完成后用 FFmpeg 截取视频首帧，保存为 `covers/<UUID>_cover.jpg` 再发布作品，用户手动选择的封面始终优先。如果服务器未安装 FFmpeg 或 `PATH` 中找不到它，上传页会明确提示并强制要求选择封面，创建上传任务和提交发布的后端接口也会拒绝缺少封面的请求。FFmpeg 自动提取失败时不会发布半成品，页面会提示用户手动选择封面后重试。FFmpeg 需由部署环境自行安装并确保运行 FoxCM 的用户可以执行 `ffmpeg`（Windows 下查找 `ffmpeg.exe`）。
 
 播放页使用 ArtPlayer，并优先请求 WebDAV 公开下载直链；移动端会自动收起画中画、截图、翻转、宽高比和网页全屏等次要菜单，保留播放、音量、设置与全屏，避免控件在窄屏上溢出。Cdifit 头像由浏览器直接加载 Cdifit 的 `/api/v4/user/avatar/{user_id}` 接口；如果头像加载失败，会显示用户名首字母占位。
 
 上传时 FoxCM 会：
 
-1. 将视频/封面先落到临时文件并完成扩展名、内容类型与大小校验；
+1. 将视频/封面先落到临时文件并完成扩展名、内容类型与大小校验；未提供封面且系统有 FFmpeg 时自动提取 JPEG 封面并校验；
 2. 流式 `PUT` 到 `<根目录>/videos/<文件名>` 与 `<根目录>/covers/<文件名>`，不把完整视频读入内存；
 3. 将元数据写入 `videos.json`，并在记录中保存各自的存储类型与最终远端 URL；
 4. 任一步失败时清理已上传的对象/临时文件，不留下半条记录。
@@ -114,7 +116,7 @@ FoxCM/
 - 页面：`/`、`/search`、`/play/:filename`、`/user/:cdifit_id`（旧用户名链接自动跳转）、`/favorites`、`/video/:filename/edit`、`/login`、`/login/2fa`、`/upload`、`/admin`。
 - 创作者操作：`POST /video/:filename/edit`（提交标题、分类、简介修改）、`POST /video/:filename/delete`（删除自己的作品，管理员同样可用）。
 - 认证：`POST /login`、`POST /login/2fa`、`POST /logout`、`GET /auth/oauth/start`、`GET /auth/oauth/callback`（`/register` 仅跳转到登录页）。
-- 分阶段上传：`POST /api/uploads`（创建上传任务并保存封面）、`POST /api/uploads/:id/video`（上传视频文件）、`POST /upload`（发布作品）、`DELETE /api/uploads/:id`（取消并清理临时目录）。
+- 分阶段上传：`POST /api/uploads`（创建上传任务并保存可选封面；无 FFmpeg 时封面必填）、`POST /api/uploads/:id/video`（上传视频文件并在需要时用 FFmpeg 生成封面）、`POST /upload`（发布作品）、`DELETE /api/uploads/:id`（取消并清理临时目录）。
 - 媒体：`GET/HEAD /media/videos/:filename`、`GET/HEAD /media/covers/:filename`、`GET/HEAD /media/avatars/:filename`（头像上传已停用，该路由仅兼容旧版本地头像）。
 - 互动 API：`POST /api/videos/:filename/play`、`/like`、`/favorite`、`/comments`、`DELETE /api/videos/:filename/comments/:id`、`POST /api/videos/:filename/comments/:id/like`。
 - 后台 API：`/api/admin/overview|users|videos|comments|settings|webdav/test` 及其写操作子路由。
@@ -127,11 +129,11 @@ go vet ./...
 go run . -version
 ```
 
-测试覆盖配置文件解析与优先级、密码登录与 2FA、OAuth PKCE、Cdifit 瞬时连接中断重试、权限与 CSRF、统一 WebDAV 上传/读取 Range/删除、本地回退、分阶段上传进度与取消、UUID 文件命名、公开视频 ID、播放器直链回退、收藏与点赞持久化、上传者编辑/删除权限及分享元数据，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。
+测试覆盖配置文件解析与优先级、密码登录与 2FA、OAuth PKCE、Cdifit 瞬时连接中断重试、权限与 CSRF、统一 WebDAV 上传/读取 Range/删除、本地回退、分阶段上传进度与取消、FFmpeg PATH 检测与自动/必填封面流程、UUID 文件命名、公开视频 ID、播放器直链回退、收藏与点赞持久化、上传者编辑/删除权限及分享元数据，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。
 
 ## 版本与发行包
 
-当前版本为 **3.1.3**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。
+当前版本为 **3.1.4**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。
 
 生成包含配置文件和运行资源的发行包：
 
@@ -139,23 +141,23 @@ go run . -version
 # Windows PowerShell
 .\build-release.ps1
 # 或手动指定版本
-.\build-release.ps1 -Version 3.1.3
+.\build-release.ps1 -Version 3.1.4
 ```
 
 ```sh
 # Linux / macOS
 sh ./build-release.sh
 # 或手动指定版本
-sh ./build-release.sh 3.1.3
+sh ./build-release.sh 3.1.4
 ```
 
 构建脚本会交叉编译以下平台，输出到 `build/release/`：
 
 | 平台 | 架构 | 产物 |
 | --- | --- | --- |
-| Windows | amd64（64 位） | `foxcm-3.1.3-windows-amd64.zip` |
-| Linux | amd64（x86_64） | `foxcm-3.1.3-linux-amd64.tar.gz` |
-| Linux | arm64（aarch64） | `foxcm-3.1.3-linux-arm64.tar.gz` |
+| Windows | amd64（64 位） | `foxcm-3.1.4-windows-amd64.zip` |
+| Linux | amd64（x86_64） | `foxcm-3.1.4-linux-amd64.tar.gz` |
+| Linux | arm64（aarch64） | `foxcm-3.1.4-linux-arm64.tar.gz` |
 
 每个压缩包都包含可执行文件、**`config.env`**、`static/`（不含本地上传数据）、`templates/`、`VERSION`、`README.md` 与 `LICENSE`。同时生成 `SHA256SUMS.txt` 便于校验。解压后进入发行目录，按需编辑 `config.env` 再启动：
 
@@ -173,7 +175,7 @@ sh ./build-release.sh 3.1.3
 
 - 发行包已包含可执行文件、`config.env`、`static/` 和 `templates/`；请直接编辑发行目录中的 `config.env`，不要把本地上传目录或运行数据打回发行包。
 - 反代后请设置 `FOXCM_COOKIE_SECURE=true` 与固定的 `FOXCM_SESSION_SECRET`，并把 `CDIFIT_REDIRECT_URI` 设为外部可访问的 HTTPS 地址。
-- 上传大小限制：视频 500 MiB、封面 10 MiB；用户头像直接使用 Cdifit 头像地址，不占用本站上传体积。Nginx 的 `client_max_body_size` 需不低于上传限制，并为 `/media/` 关闭代理缓冲以改善视频拖动体验。
+- 上传大小限制：视频 500 MiB、封面 10 MiB；用户头像直接使用 Cdifit 头像地址，不占用本站上传体积。安装 FFmpeg 并加入 `PATH` 后，未选择封面的上传会自动截取视频首帧；否则上传页和接口会强制要求封面。Nginx 的 `client_max_body_size` 需不低于上传限制，并为 `/media/` 关闭代理缓冲以改善视频拖动体验。
 - WebDAV 凭据以明文保存在 `system.json` 中（接口不返回），请限制 `data/` 目录权限并做好备份。
 
 ## 许可
