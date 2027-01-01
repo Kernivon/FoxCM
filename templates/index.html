@@ -1,42 +1,106 @@
-{{template "base" .}}
-
 {{define "content"}}
-<div class="card">
-    <h1>视频列表</h1>
-    <div style="display: flex; gap: 1rem; margin: 1rem 0;">
-        <a href="/?sort=hot" class="btn {{if eq .sort "hot"}}active{{end}}">热门</a>
-        <a href="/?sort=newest" class="btn {{if eq .sort "newest"}}active{{end}}">最新</a>
-        <a href="/?sort=likes" class="btn {{if eq .sort "likes"}}active{{end}}">点赞</a>
-        <a href="/?sort=views" class="btn {{if eq .sort "views"}}active{{end}}">播放</a>
+<section class="hero container">
+  <div class="hero-content">
+    <span class="eyebrow eyebrow-light">✦ 发现值得被看见的画面</span>
+    <h1>把每一次心动，<br>都放进<span class="text-gradient">镜头</span>里。</h1>
+    <p class="hero-lead">在 {{.SiteTitle}} 上传、分享和发现视频。简洁的观看体验，可靠的云端存储，让创作更专注于内容本身。</p>
+    <div class="hero-actions">
+      <a href="/search" class="btn btn-primary btn-lg">
+        开始探索
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m0 0-5.5-5.5M19 12l-5.5 5.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+      {{if .LoggedIn}}
+        <a href="/upload" class="btn btn-glass btn-lg">上传视频</a>
+      {{else}}
+        <a href="/login" class="btn btn-glass btn-lg">登录后创作</a>
+      {{end}}
     </div>
-</div>
-
-<div class="video-grid">
-    {{range .videos}}
-    <div class="video-card">
-        <a href="/play/{{.VideoFilename}}">
-            <img src="/static/uploads/covers/{{.CoverFilename}}" alt="{{.Title}}" class="video-thumbnail">
-        </a>
-        <div class="video-info">
-            <h3 class="video-title">{{.Title}}</h3>
-            <p style="color: #666; font-size: 0.9rem; margin-bottom: 0.5rem;">{{truncate .Description 60}}</p>
-            <div class="video-meta">
-                <span>{{.Uploader}}</span>
-                <span>{{formatTime .UploadTime}}</span>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-top: 0.5rem;">
-                <span style="color: #666; font-size: 0.85rem;">👁️ {{formatNumber .PlayCount}}</span>
-                <span style="color: #666; font-size: 0.85rem;">❤️ {{formatNumber .LikeCount}}</span>
-                <span style="color: #666; font-size: 0.85rem;">💬 {{formatNumber .CommentCount}}</span>
-            </div>
+    <dl class="hero-stats">
+      <div>
+        <dt>{{.Stats.TotalVideos}}</dt>
+        <dd>部视频</dd>
+      </div>
+      <div>
+        <dt>{{.Stats.TotalPlays}}</dt>
+        <dd>次播放</dd>
+      </div>
+      <div>
+        <dt>{{.Stats.TotalUsers}}</dt>
+        <dd>位创作者</dd>
+      </div>
+    </dl>
+  </div>
+  <div class="hero-visual">
+    {{if .Featured}}
+      <a class="hero-card" href="{{.Featured.PlayURL}}">
+        <img src="{{.Featured.CoverURLPath}}" alt="{{.Featured.Title}} 的封面">
+        <div class="hero-card-overlay">
+          <span class="hero-card-tag">本期精选 · {{.Featured.Category}}</span>
+          <h2>{{.Featured.Title}}</h2>
+          <p>{{.Featured.Uploader}} · ♥ {{formatCount .Featured.LikeCount}} · ▶ {{formatCount .Featured.PlayCount}}</p>
         </div>
-    </div>
+        <span class="hero-card-play" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5L8 5.5Z"/></svg>
+        </span>
+      </a>
+    {{else}}
+      <div class="hero-placeholder" aria-hidden="true">
+        <span class="hero-placeholder-ring"></span>
+        <span class="hero-placeholder-play">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5L8 5.5Z"/></svg>
+        </span>
+        <span class="hero-placeholder-caption">等待第一部作品登场</span>
+      </div>
     {{end}}
-</div>
+    <span class="hero-glow hero-glow-one" aria-hidden="true"></span>
+    <span class="hero-glow hero-glow-two" aria-hidden="true"></span>
+  </div>
+</section>
 
-{{if not .videos}}
-<div class="card">
-    <p style="text-align: center; color: #666;">暂无视频，赶紧上传第一个吧！</p>
-</div>
-{{end}}
+<section class="page-section container">
+  <div class="category-bar" aria-label="视频分类">
+    <a href="/?sort={{.Sort}}" class="chip{{if eq .Category ""}} is-active{{end}}">全部 <span>{{.Stats.TotalVideos}}</span></a>
+    {{range .Categories}}
+      <a href="/?sort={{$.Sort}}&category={{urlquery .Name}}" class="chip{{if eq $.Category .Name}} is-active{{end}}">{{.Name}} <span>{{.Count}}</span></a>
+    {{end}}
+  </div>
+
+  <div class="section-head">
+    <div>
+      <span class="eyebrow">EXPLORE</span>
+      <h2>{{if .Category}}{{.Category}}{{else}}正在流行{{end}}</h2>
+    </div>
+    <div class="sort-tabs" role="tablist" aria-label="排序方式">
+      <a href="/?sort=hot&category={{urlquery .Category}}" class="{{if eq .Sort "hot"}}is-active{{end}}">热门</a>
+      <a href="/?sort=newest&category={{urlquery .Category}}" class="{{if eq .Sort "newest"}}is-active{{end}}">最新</a>
+      <a href="/?sort=views&category={{urlquery .Category}}" class="{{if eq .Sort "views"}}is-active{{end}}">播放</a>
+      <a href="/?sort=likes&category={{urlquery .Category}}" class="{{if eq .Sort "likes"}}is-active{{end}}">喜欢</a>
+    </div>
+  </div>
+
+  {{if .Videos}}
+    <div class="video-grid">
+      {{range .Videos}}{{template "videoCard" .}}{{end}}
+    </div>
+  {{else if not .Featured}}
+    <div class="empty-state">
+      <span class="empty-icon">🎬</span>
+      <h3>这里还没有视频</h3>
+      <p>{{if .Category}}这个分类下暂时没有内容，换个分类看看吧。{{else}}成为第一个分享画面的人吧。{{end}}</p>
+      {{if .LoggedIn}}
+        <a href="/upload" class="btn btn-primary">上传第一个视频</a>
+      {{else}}
+        <a href="/login" class="btn btn-primary">登录开始创作</a>
+      {{end}}
+    </div>
+  {{end}}
+
+  {{if gt .TotalPages 1}}
+    <nav class="pager" aria-label="分页">
+      {{if .HasPrev}}<a class="btn btn-ghost btn-sm" href="/?sort={{.Sort}}&category={{urlquery .Category}}&page={{.PrevPage}}">← 上一页</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">← 上一页</span>{{end}}
+      <span class="pager-info">第 {{.Page}} / {{.TotalPages}} 页</span>
+      {{if .HasNext}}<a class="btn btn-ghost btn-sm" href="/?sort={{.Sort}}&category={{urlquery .Category}}&page={{.NextPage}}">下一页 →</a>{{else}}<span class="btn btn-ghost btn-sm is-disabled">下一页 →</span>{{end}}
+    </nav>
+  {{end}}
+</section>
 {{end}}
