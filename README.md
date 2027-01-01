@@ -1,12 +1,15 @@
-# FoxCM 3.1.2
+# FoxCM 3.1.3
 
-FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与播放、搜索、评论点赞、个人主页，以及带统计、编辑和存储管理能力的后台。账号认证统一交给 [Cdifit](https://docs.cdifit.com)（密码登录、两步验证、OAuth），站点本身不保存用户密码。
+FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与播放、搜索、点赞、收藏、分享、个人主页，以及带统计、编辑和存储管理能力的后台。上传者可以编辑或删除自己的作品，管理员保留全站管理权限。账号认证统一交给 [Cdifit](https://docs.cdifit.com)（密码登录、两步验证、OAuth），站点本身不保存用户密码。
 
 ## 主要能力
 
 - **Cdifit 登录**：邮箱密码登录；`code=203` 时进入两步验证；配置 OAuth 应用后可使用带 PKCE 的授权码登录。Cdifit 的 access/refresh token 只保存在服务端内存中。用户头像直接使用 Cdifit 头像接口 `GET {CDIFIT_BASE_URL}/api/v4/user/avatar/{user_id}`，浏览器直连 Cdifit 加载，FoxCM 不代理、不缓存头像图片，也不依赖登录响应中的 `avatar` 或用户信息中的 `picture` 字段。密码登录与用户信息请求遇到瞬时连接中断（如 `EOF`、连接重置）会自动重试，一次性验证码和 OAuth 授权码不会重放。
 - **统一媒体存储**：视频与封面共用一套 WebDAV 配置（一个地址、账号、根目录），分别存放在 `视频根目录/videos/` 与 `视频根目录/covers/` 下。上传采用流式转发；视频播放优先使用 WebDAV 公开下载直链，直链不可用或未配置时自动回退到站点代理（完整透传 Range 断点续播）；封面通过站点代理读取。删除视频时同步清理远端或本地文件。
 - **本地回退**：WebDAV 未启用时，媒体保存在 `静态目录/uploads/`；启用后新上传写入 WebDAV。历史视频按自身的存储类型读取。
+- **互动与收藏**：登录用户可以点赞视频、收藏或取消收藏；个人主页提供“我的收藏”入口，`/favorites` 集中展示已收藏作品，视频列表支持按收藏数排序。
+- **创作者管理**：上传者可在播放页或个人主页进入编辑页，修改标题、分类和简介，或经确认后删除自己的视频；删除会同步清理视频与封面文件。其他普通用户无权编辑或删除，管理员保留管理权限。
+- **分享**：播放页提供分享弹窗，可复制视频链接、复制标题和链接、调用系统分享，或打开 QQ、微博分享页。
 - **后台管理**：概览统计；用户搜索、角色调整、受保护的删除；视频搜索、分类/标题/简介编辑、存储位置展示与删除；评论列表与删除；站点标题；WebDAV 配置、公开下载前缀与连接测试。
 - **统一前端**：`static/css/app.css` 提供统一的平面化样式、亮/暗色主题与组件样式；移动端使用 2 列视频网格与后台卡片式数据列表；`static/js/app.js` 负责交互；页面模板不写内联脚本或样式。
 - **配置文件**：程序自动读取 `config.env`，支持环境变量覆盖，也可通过 `FOXCM_CONFIG` 指定任意路径。
@@ -93,14 +96,14 @@ FoxCM/
 ├── main.go / config.go / version.go     # 路由、进程与文件配置、版本号
 ├── auth.go                              # Cdifit 与会话
 ├── store.go / models.go                 # JSON 数据、业务操作与数据结构
-├── handlers_*.go                        # 页面、认证、媒体、互动、后台
+├── handlers_*.go                        # 页面、认证、媒体、互动、创作者管理与后台
 ├── config.env / VERSION                 # 默认配置与发行版本
 ├── templates/                           # 页面模板
 ├── static/css/app.css, static/js/app.js # 统一前端样式与交互
 ├── static/uploads/{videos,covers}
 ├── tools/release/main.go                # 跨平台发行打包工具
 ├── build-release.ps1 / build-release.sh # 发行构建入口
-├── app_test.go / features_test.go       # 集成测试与交互功能测试
+├── app_test.go / features_test.go / social_test.go # 集成测试、交互功能与社交/创作者管理测试
 ├── auth_retry_test.go / user_identity_test.go # 登录重试与用户身份迁移测试
 ├── config_test.go                       # 配置测试
 └── data/                                # 运行数据（按需创建）
@@ -108,11 +111,12 @@ FoxCM/
 
 ## 接口概览
 
-- 页面：`/`、`/search`、`/play/:filename`、`/user/:cdifit_id`（旧用户名链接自动跳转）、`/login`、`/login/2fa`、`/upload`、`/admin`。
+- 页面：`/`、`/search`、`/play/:filename`、`/user/:cdifit_id`（旧用户名链接自动跳转）、`/favorites`、`/video/:filename/edit`、`/login`、`/login/2fa`、`/upload`、`/admin`。
+- 创作者操作：`POST /video/:filename/edit`（提交标题、分类、简介修改）、`POST /video/:filename/delete`（删除自己的作品，管理员同样可用）。
 - 认证：`POST /login`、`POST /login/2fa`、`POST /logout`、`GET /auth/oauth/start`、`GET /auth/oauth/callback`（`/register` 仅跳转到登录页）。
 - 分阶段上传：`POST /api/uploads`（创建上传任务并保存封面）、`POST /api/uploads/:id/video`（上传视频文件）、`POST /upload`（发布作品）、`DELETE /api/uploads/:id`（取消并清理临时目录）。
 - 媒体：`GET/HEAD /media/videos/:filename`、`GET/HEAD /media/covers/:filename`、`GET/HEAD /media/avatars/:filename`（头像上传已停用，该路由仅兼容旧版本地头像）。
-- 互动 API：`POST /api/videos/:filename/play`、`/like`、`/comments`、`DELETE /api/videos/:filename/comments/:id`、`POST /api/videos/:filename/comments/:id/like`。
+- 互动 API：`POST /api/videos/:filename/play`、`/like`、`/favorite`、`/comments`、`DELETE /api/videos/:filename/comments/:id`、`POST /api/videos/:filename/comments/:id/like`。
 - 后台 API：`/api/admin/overview|users|videos|comments|settings|webdav/test` 及其写操作子路由。
 
 ## 开发与验证
@@ -123,11 +127,11 @@ go vet ./...
 go run . -version
 ```
 
-测试覆盖配置文件解析与优先级、密码登录与 2FA、OAuth PKCE、Cdifit 瞬时连接中断重试、权限与 CSRF、统一 WebDAV 上传/读取 Range/删除、本地回退、分阶段上传进度与取消、UUID 文件命名、公开视频 ID、播放器直链回退，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。
+测试覆盖配置文件解析与优先级、密码登录与 2FA、OAuth PKCE、Cdifit 瞬时连接中断重试、权限与 CSRF、统一 WebDAV 上传/读取 Range/删除、本地回退、分阶段上传进度与取消、UUID 文件命名、公开视频 ID、播放器直链回退、收藏与点赞持久化、上传者编辑/删除权限及分享元数据，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。
 
 ## 版本与发行包
 
-当前版本为 **3.1.2**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。
+当前版本为 **3.1.3**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。
 
 生成包含配置文件和运行资源的发行包：
 
@@ -135,23 +139,23 @@ go run . -version
 # Windows PowerShell
 .\build-release.ps1
 # 或手动指定版本
-.\build-release.ps1 -Version 3.1.2
+.\build-release.ps1 -Version 3.1.3
 ```
 
 ```sh
 # Linux / macOS
 sh ./build-release.sh
 # 或手动指定版本
-sh ./build-release.sh 3.1.2
+sh ./build-release.sh 3.1.3
 ```
 
 构建脚本会交叉编译以下平台，输出到 `build/release/`：
 
 | 平台 | 架构 | 产物 |
 | --- | --- | --- |
-| Windows | amd64（64 位） | `foxcm-3.1.2-windows-amd64.zip` |
-| Linux | amd64（x86_64） | `foxcm-3.1.2-linux-amd64.tar.gz` |
-| Linux | arm64（aarch64） | `foxcm-3.1.2-linux-arm64.tar.gz` |
+| Windows | amd64（64 位） | `foxcm-3.1.3-windows-amd64.zip` |
+| Linux | amd64（x86_64） | `foxcm-3.1.3-linux-amd64.tar.gz` |
+| Linux | arm64（aarch64） | `foxcm-3.1.3-linux-arm64.tar.gz` |
 
 每个压缩包都包含可执行文件、**`config.env`**、`static/`（不含本地上传数据）、`templates/`、`VERSION`、`README.md` 与 `LICENSE`。同时生成 `SHA256SUMS.txt` 便于校验。解压后进入发行目录，按需编辑 `config.env` 再启动：
 

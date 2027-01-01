@@ -143,6 +143,45 @@ func TestFavoriteAPIAndFavoritesPage(t *testing.T) {
 	}
 }
 
+func TestFavoriteSortOrder(t *testing.T) {
+	site := newTestSite(t, newFakeCdifit(t), nil)
+	viewerClient := site.client()
+	if resp := site.login(viewerClient, "user@example.com", "secret"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("viewer login status: %d", resp.StatusCode)
+	}
+	viewer := findTestUser(t, site, "user@example.com")
+
+	older := seedTestVideo(t, site, viewer, "FCV-CCCCCCCCCCCC")
+	newer := older
+	newer.FCVID = "FCV-DDDDDDDDDDDD"
+	newer.UUID = "22222222-2222-4222-8222-222222222222"
+	newer.VideoFilename = newer.UUID + ".mp4"
+	newer.CoverFilename = newer.UUID + "_cover.png"
+	newer.Title = "较新的视频"
+	newer.CreatedAt = "2027-01-02T12:00:00+08:00"
+	if err := site.app.store.AddVideo(newer); err != nil {
+		t.Fatalf("seed newer video: %v", err)
+	}
+	if _, _, err := site.app.store.ToggleVideoFavorite(older.FCVID, viewer.ID); err != nil {
+		t.Fatalf("favorite older video: %v", err)
+	}
+	if _, _, err := site.app.store.ToggleVideoFavorite(newer.FCVID, viewer.ID); err != nil {
+		t.Fatalf("favorite newer video: %v", err)
+	}
+	if _, _, err := site.app.store.ToggleVideoFavorite(older.FCVID, "second-viewer"); err != nil {
+		t.Fatalf("favorite older video for second viewer: %v", err)
+	}
+
+	sorted := site.app.store.ListVideosSorted("favorites")
+	if len(sorted) < 2 || sorted[0].FCVID != older.FCVID || sorted[1].FCVID != newer.FCVID {
+		t.Fatalf("favorites sort order is wrong: %+v", sorted)
+	}
+	favorites := site.app.store.FavoriteVideos(viewer.ID)
+	if len(favorites) != 2 || favorites[0].FCVID != newer.FCVID || favorites[1].FCVID != older.FCVID {
+		t.Fatalf("personal favorites should be newest first: %+v", favorites)
+	}
+}
+
 func TestUploaderEditDeleteAndPlayPageSharing(t *testing.T) {
 	cdifit := newFakeCdifit(t)
 	site := newTestSite(t, cdifit, func(cfg *AppConfig) {

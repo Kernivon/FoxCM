@@ -277,7 +277,8 @@
   const shareOpenButton = document.getElementById('share-button');
   if (shareDialog && shareOpenButton) {
     const shareTitle = shareDialog.dataset.shareTitle || document.title;
-    const shareUrl = window.location.href.split('#')[0];
+    const canonical = document.querySelector('link[rel="canonical"]');
+    const shareUrl = (canonical && canonical.href) || window.location.href.split('#')[0];
     const shareUrlInput = shareDialog.querySelector('#share-url');
     if (shareUrlInput) shareUrlInput.value = shareUrl;
 
