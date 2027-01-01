@@ -5,7 +5,7 @@
 ![Go Version](https://img.shields.io/badge/Go-1.16+-00ADD8)
 ![Gin Framework](https://img.shields.io/badge/Gin-Web%20Framework-red)
 
-## 📖 项目简介
+## 项目简介
 
 **FoxCM** 是一个基于 Go 语言和 Gin 框架构建的高性能、轻量级媒体分享平台。项目旨在提供一套完整的视频分享解决方案，具备用户管理、视频上传、播放、评论互动、实时通知等核心功能。采用现代化的响应式设计，完美适配桌面端和移动端，为创作者和观众提供流畅的观看体验。
 
