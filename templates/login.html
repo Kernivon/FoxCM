@@ -1,31 +1,9 @@
 {{define "content"}}
 <section class="auth-page container">
-  <div class="auth-visual">
-    <span class="eyebrow">FoxCM × Cdifit</span>
-    <h1>用一个 Cdifit 账号，<br>开启你的<span class="text-gradient">视频空间</span>。</h1>
-    <p>无需在本地保存密码。FoxCM 将身份验证交给 Cdifit，把精力留给真正重要的内容。</p>
-    <ul class="auth-points">
-      <li>
-        <span class="point-check" aria-hidden="true">✓</span>
-        <div><strong>统一的身份认证</strong><span>支持邮箱密码与两步验证，也可接入 OAuth 授权登录</span></div>
-      </li>
-      <li>
-        <span class="point-check" aria-hidden="true">✓</span>
-        <div><strong>更安全的会话</strong><span>令牌仅保存在服务端内存，浏览器只持有受保护的会话标识</span></div>
-      </li>
-      <li>
-        <span class="point-check" aria-hidden="true">✓</span>
-        <div><strong>专注创作与分享</strong><span>视频与封面统一托管在你的 WebDAV 空间</span></div>
-      </li>
-    </ul>
-    <div class="auth-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
-  </div>
-
   <div class="auth-card card">
     {{if .TwoFactor}}
       <div class="auth-card-head">
-        <span class="auth-icon" aria-hidden="true">🔐</span>
-        <h2>两步验证</h2>
+        <h1>两步验证</h1>
         <p>请输入 Cdifit 身份验证器中的动态验证码，或可用的恢复码。</p>
       </div>
       {{if .Error}}<div class="alert alert-error" role="alert"><span>{{.Error}}</span></div>{{end}}
@@ -41,9 +19,8 @@
       <p class="auth-foot"><a href="/login">← 返回使用其他方式登录</a></p>
     {{else}}
       <div class="auth-card-head">
-        <span class="auth-icon" aria-hidden="true">👋</span>
-        <h2>欢迎回来</h2>
-        <p>使用你的 Cdifit 账号登录 {{.SiteTitle}}</p>
+        <h1>登录 {{.SiteTitle}}</h1>
+        <p>使用 Cdifit 账号登录。FoxCM 不会保存你的密码。</p>
       </div>
       {{if .Error}}<div class="alert alert-error" role="alert"><span>{{.Error}}</span></div>{{end}}
       <form action="/login" method="post" class="stack-form" data-submit-lock>
@@ -75,7 +52,7 @@
       {{end}}
       <p class="auth-foot">还没有 Cdifit 账号？<a href="https://www.cdifit.cn" target="_blank" rel="noopener noreferrer">前往 Cdifit 注册 →</a></p>
     {{end}}
-    <p class="auth-privacy">FoxCM 不会保存你的 Cdifit 密码。登录即表示你同意将账号用于本站身份识别。</p>
+    <p class="auth-privacy">登录即表示同意将 Cdifit 账号用于本站身份识别。</p>
   </div>
 </section>
 {{end}}

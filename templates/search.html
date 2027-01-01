@@ -2,9 +2,8 @@
 <section class="page-section container">
   <div class="page-heading">
     <div>
-      <span class="eyebrow">DISCOVER</span>
-      <h1>{{if .Query}}“{{.Query}}” 的搜索结果{{else}}发现视频{{end}}</h1>
-      <p>{{if .Query}}共找到 {{.Total}} 个相关视频{{else}}浏览全部 {{.Total}} 个视频，总有一个画面打动你{{end}}</p>
+      <h1>{{if .Query}}“{{.Query}}” 的搜索结果{{else}}搜索视频{{end}}</h1>
+      <p>{{if .Query}}共找到 {{.Total}} 个相关视频{{else}}在标题、简介和创作者中查找视频{{end}}</p>
     </div>
   </div>
 
@@ -37,9 +36,8 @@
     </div>
   {{else}}
     <div class="empty-state">
-      <span class="empty-icon">🔍</span>
-      <h3>没有找到相关视频</h3>
-      <p>试试更换关键词或分类；如果还没有作品，也可以成为第一个分享的人。</p>
+      <h3>没有找到匹配的视频</h3>
+      <p>请更换关键词或分类后重试。</p>
       <div class="empty-actions">
         <a href="/search" class="btn btn-secondary">查看全部视频</a>
         {{if .LoggedIn}}<a href="/upload" class="btn btn-primary">上传视频</a>{{end}}

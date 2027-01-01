@@ -44,14 +44,13 @@
           </div>
         </div>
         <div class="video-description">
-          {{if .Video.Description}}{{.Video.Description}}{{else}}创作者还没有填写视频简介。{{end}}
+          {{if .Video.Description}}{{.Video.Description}}{{else}}暂无简介。{{end}}
         </div>
       </article>
 
       <section class="card comments-card" id="comments">
         <div class="section-head section-head-tight">
           <div>
-            <span class="eyebrow">DISCUSSION</span>
             <h2>评论 <span class="count-pill">{{len .Comments}}</span></h2>
           </div>
         </div>
@@ -69,7 +68,7 @@
           </form>
         {{else}}
           <div class="comment-login-prompt">
-            <span>登录后即可参与评论、点赞和收藏喜欢的内容。</span>
+            <span>登录后可以发表评论和喜欢视频。</span>
             <a class="btn btn-secondary btn-sm" href="/login?next={{urlquery .Video.PlayURL}}">登录</a>
           </div>
         {{end}}
@@ -101,9 +100,8 @@
             </article>
           {{else}}
             <div class="empty-state empty-state-sm">
-              <span class="empty-icon">💬</span>
               <h3>还没有评论</h3>
-              <p>来抢第一个沙发，聊聊你对这个视频的看法吧。</p>
+              <p>暂无评论，登录后可以发表看法。</p>
             </div>
           {{end}}
         </div>
@@ -112,7 +110,6 @@
 
     <aside class="play-side">
       <div class="card uploader-card">
-        <span class="eyebrow">CREATOR</span>
         <div class="uploader-main">
           <span class="avatar avatar-lg avatar-fallback">{{initial .Video.Uploader}}</span>
           <div>
@@ -120,7 +117,7 @@
             <p>视频创作者</p>
           </div>
         </div>
-        <p class="uploader-note">喜欢这个作品？去创作者主页看看更多内容。</p>
+        <p class="uploader-note">在创作者主页查看其他视频。</p>
         <a href="{{.UploaderURL}}" class="btn btn-secondary btn-full">访问主页</a>
       </div>
       <div class="card play-note-card">

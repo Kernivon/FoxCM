@@ -66,8 +66,7 @@
             </div>
           </details>
         {{else}}
-          <a href="/login" class="btn btn-ghost btn-sm">登录</a>
-          <a href="/login" class="btn btn-primary btn-sm header-upload">开始使用</a>
+          <a href="/login" class="btn btn-primary btn-sm header-upload">登录 / 注册</a>
         {{end}}
         <button type="button" class="icon-btn nav-toggle" id="nav-toggle" aria-label="展开导航" aria-expanded="false">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
@@ -93,12 +92,9 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <span class="brand-mark brand-mark-sm" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none"><path d="M4 3.5 10 8h4l6-4.5-1.7 9L12 20l-6.3-7.5L4 3.5Z" fill="currentColor"/></svg>
-        </span>
         <div>
           <strong>{{.SiteTitle}}</strong>
-          <p>记录、分享，让每一段画面被看见。</p>
+          <p>个人视频分享站点</p>
         </div>
       </div>
       <div class="footer-links">
@@ -106,7 +102,7 @@
         <a href="/search">发现</a>
         {{if .LoggedIn}}<a href="/upload">上传视频</a>{{end}}
       </div>
-      <p class="footer-copy">© {{.CurrentYear}} {{.SiteTitle}} · 视频与封面由 WebDAV 统一存储 · 登录服务由 Cdifit 提供</p>
+      <p class="footer-copy">© {{.CurrentYear}} {{.SiteTitle}} · FoxCM {{appVersion}} · 媒体存储：WebDAV · 登录服务：Cdifit</p>
     </div>
   </footer>
   <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
@@ -121,7 +117,7 @@
     <span class="video-category">{{.Category}}</span>
     <span class="video-play-badge">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5.5v13l11-6.5L7 5.5Z"/></svg>
-      {{formatCount .PlayCount}}
+      播放 {{formatCount .PlayCount}}
     </span>
   </a>
   <div class="video-body">
@@ -131,7 +127,7 @@
       <span>{{timeAgo .CreatedAt}}</span>
     </div>
     <div class="video-stats">
-      <span>♥ {{formatCount .LikeCount}}</span>
+      <span>喜欢 {{formatCount .LikeCount}}</span>
       <span class="dot">·</span>
       <span>{{formatBytes .VideoSize}}</span>
     </div>

@@ -2,9 +2,8 @@
 <section class="page-section container">
   <div class="page-heading">
     <div>
-      <span class="eyebrow">CREATOR STUDIO</span>
-      <h1>上传新视频</h1>
-      <p>填写作品信息，选择视频与封面，剩下的交给 {{.SiteTitle}}。</p>
+      <h1>上传视频</h1>
+      <p>填写视频信息，选择视频文件和封面图片。</p>
     </div>
     <a href="/" class="btn btn-ghost">返回首页</a>
   </div>
@@ -16,7 +15,7 @@
 
       <div class="form-group">
         <label class="form-label" for="title">视频标题 <span class="required">*</span></label>
-        <input class="form-control form-control-lg" id="title" name="title" type="text" value="{{.FormTitle}}" maxlength="100" placeholder="给视频起一个吸引人的名字" required>
+        <input class="form-control form-control-lg" id="title" name="title" type="text" value="{{.FormTitle}}" maxlength="100" placeholder="输入视频标题" required>
         <span class="form-hint">最多 100 个字符</span>
       </div>
 
@@ -40,7 +39,7 @@
 
       <div class="form-group">
         <label class="form-label" for="description">视频描述</label>
-        <textarea class="form-control" id="description" name="description" rows="4" maxlength="5000" placeholder="介绍一下这个视频的内容、拍摄灵感或背景故事…">{{.FormDescription}}</textarea>
+        <textarea class="form-control" id="description" name="description" rows="4" maxlength="5000" placeholder="简单介绍视频内容（可选）">{{.FormDescription}}</textarea>
         <span class="form-hint">最多 5000 个字符</span>
       </div>
 
@@ -75,18 +74,17 @@
 
       <div class="upload-actions">
         <button type="submit" class="btn btn-primary btn-lg btn-full" data-submit-button>发布视频</button>
-        <p class="form-hint">提交后请保持页面打开，上传完成会自动跳转到播放页。</p>
+        <p class="form-hint">上传完成后会自动跳转到视频播放页，请保持页面打开。</p>
       </div>
     </form>
 
     <aside class="upload-side">
       <div class="card tip-card">
-        <span class="eyebrow">TIPS</span>
-        <h3>让作品更出彩</h3>
+        <h3>上传说明</h3>
         <ul class="tip-list">
-          <li><span>01</span><div><strong>选择合适的封面</strong><p>清晰、有重点的横版封面更容易吸引点击。</p></div></li>
-          <li><span>02</span><div><strong>标题简洁有力</strong><p>用一句话概括视频的核心亮点。</p></div></li>
-          <li><span>03</span><div><strong>填写分类与简介</strong><p>帮助观众和搜索更快找到你的作品。</p></div></li>
+          <li><div><strong>封面</strong><p>建议使用清晰的横版图片，能够准确表示视频内容。</p></div></li>
+          <li><div><strong>标题</strong><p>填写能概括视频主题的简短标题。</p></div></li>
+          <li><div><strong>分类与简介</strong><p>有助于观众搜索和了解视频。</p></div></li>
         </ul>
       </div>
       <div class="card storage-info-card">
@@ -95,9 +93,9 @@
           <strong>{{if .WebDAVEnabled}}WebDAV 统一存储{{else}}本地存储{{end}}</strong>
         </div>
         {{if .WebDAVEnabled}}
-          <p>视频与封面会成对写入管理员配置的 WebDAV 目录：<code>videos/</code> 与 <code>covers/</code>，播放时由本站安全代理，无需暴露存储凭据。</p>
+          <p>视频与封面会保存到管理员配置的 WebDAV 目录：<code>videos/</code> 与 <code>covers/</code>。播放时由本站代理，不暴露存储凭据。</p>
         {{else}}
-          <p>当前使用服务器本地磁盘保存视频与封面，由管理员在后台按需切换为 WebDAV 统一存储。</p>
+          <p>当前使用服务器本地磁盘保存视频与封面，管理员可在后台切换为 WebDAV 存储。</p>
         {{end}}
         <div class="format-row">
           <span>视频 ≤ 500 MB</span>

@@ -1,3 +1,6 @@
 *.bak
 static/uploads
 *.exe
+build/
+.env
+config.local.env

@@ -30,6 +30,7 @@ func templateFuncs() template.FuncMap {
 		"formatBytes": formatBytes,
 		"formatCount": formatCount,
 		"timeAgo":     timeAgo,
+		"appVersion":  func() string { return Version },
 		"initial": func(s string) string {
 			r := []rune(strings.TrimSpace(s))
 			if len(r) == 0 {

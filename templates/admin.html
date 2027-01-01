@@ -2,9 +2,8 @@
 <section class="page-section container admin-page" id="admin-app">
   <div class="page-heading">
     <div>
-      <span class="eyebrow">ADMIN CONSOLE</span>
       <h1>管理后台</h1>
-      <p>集中管理用户、视频、评论与存储配置，掌握站点运行状况。</p>
+      <p>管理用户、视频、评论和存储设置。</p>
     </div>
     <a href="/" class="btn btn-ghost">返回站点</a>
   </div>
@@ -37,7 +36,7 @@
       <!-- Overview -->
       <section class="admin-panel is-active" data-panel="overview">
         <div class="panel-heading">
-          <div><h2>数据总览</h2><p>站点内容与互动的实时汇总</p></div>
+          <div><h2>数据总览</h2><p>站点数据概览</p></div>
           <button type="button" class="btn btn-ghost btn-sm" data-refresh="overview">刷新数据</button>
         </div>
         <div class="stat-grid">
@@ -96,7 +95,7 @@
       <!-- Users -->
       <section class="admin-panel" data-panel="users">
         <div class="panel-heading">
-          <div><h2>用户管理</h2><p>管理角色权限与账号数据，至少保留一名管理员</p></div>
+          <div><h2>用户管理</h2><p>管理用户角色与账号，至少保留一名管理员</p></div>
         </div>
         <div class="panel-toolbar">
           <form class="inline-search" data-admin-search="users" role="search">
@@ -122,7 +121,7 @@
       <!-- Videos -->
       <section class="admin-panel" data-panel="videos">
         <div class="panel-heading">
-          <div><h2>视频管理</h2><p>编辑标题、简介与分类，或删除作品及其媒体文件</p></div>
+          <div><h2>视频管理</h2><p>编辑视频信息，或删除视频及媒体文件</p></div>
         </div>
         <div class="panel-toolbar">
           <form class="inline-search" data-admin-search="videos" role="search">
@@ -148,7 +147,7 @@
       <!-- Comments -->
       <section class="admin-panel" data-panel="comments">
         <div class="panel-heading">
-          <div><h2>评论管理</h2><p>按关键词检索并清理不当或重复的评论</p></div>
+          <div><h2>评论管理</h2><p>检索和删除评论</p></div>
         </div>
         <div class="panel-toolbar">
           <form class="inline-search" data-admin-search="comments" role="search">
@@ -233,7 +232,7 @@
   <dialog id="video-edit-dialog" class="modal">
     <form id="video-edit-form" class="modal-card" method="dialog">
       <div class="modal-head">
-        <div><span class="eyebrow">EDIT VIDEO</span><h2>编辑视频信息</h2></div>
+        <div><h2>编辑视频信息</h2></div>
         <button type="button" class="icon-btn" data-close-dialog aria-label="关闭">×</button>
       </div>
       <div class="modal-body">

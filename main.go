@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"flag"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -63,7 +65,16 @@ func newApp(cfg AppConfig) (*App, error) {
 }
 
 func main() {
-	cfg := loadAppConfig()
+	showVersion := flag.Bool("version", false, "print FoxCM version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Printf("FoxCM %s\n", Version)
+		return
+	}
+	cfg, err := loadAppConfig()
+	if err != nil {
+		log.Fatalf("FoxCM 配置加载失败: %v", err)
+	}
 	app, err := newApp(cfg)
 	if err != nil {
 		log.Fatalf("FoxCM 启动失败: %v", err)
@@ -82,7 +93,7 @@ func main() {
 		if strings.HasPrefix(listenURL, ":") {
 			listenURL = "localhost" + listenURL
 		}
-		log.Printf("FoxCM 已启动: http://%s", listenURL)
+		log.Printf("FoxCM %s 已启动: http://%s", Version, listenURL)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("服务运行失败: %v", err)
 		}

@@ -5,7 +5,6 @@
       {{if .AvatarURL}}<img src="{{.AvatarURL}}" alt="{{.ProfileUser.Username}} 的头像">{{else}}<span>{{initial .ProfileUser.Username}}</span>{{end}}
     </div>
     <div class="profile-info">
-      <span class="eyebrow">CREATOR PROFILE</span>
       <h1>{{.ProfileUser.Username}}{{if .IsSelf}} <span class="badge badge-soft">这是你</span>{{end}}</h1>
       <div class="profile-meta">
         {{if .IsSelf}}<span>{{.ProfileUser.Email}}</span>{{end}}
@@ -24,8 +23,7 @@
 
   <div class="section-head">
     <div>
-      <span class="eyebrow">WORKS</span>
-      <h2>TA 的视频</h2>
+      <h2>视频作品</h2>
     </div>
     {{if .IsSelf}}<a href="/upload" class="btn btn-primary btn-sm">上传新视频</a>{{end}}
   </div>
@@ -36,10 +34,9 @@
     </div>
   {{else}}
     <div class="empty-state">
-      <span class="empty-icon">📺</span>
-      <h3>{{if .IsSelf}}你还没有上传过视频{{else}}TA 还没有发布视频{{end}}</h3>
-      <p>{{if .IsSelf}}选择一段值得分享的画面，发布你的第一个作品吧。{{else}}关注一下，期待创作者的第一部作品。{{end}}</p>
-      {{if .IsSelf}}<a href="/upload" class="btn btn-primary">上传第一个视频</a>{{end}}
+      <h3>还没有视频</h3>
+      <p>{{if .IsSelf}}上传视频后会显示在这里。{{else}}该用户还没有发布视频。{{end}}</p>
+      {{if .IsSelf}}<a href="/upload" class="btn btn-primary">上传视频</a>{{end}}
     </div>
   {{end}}
 </section>

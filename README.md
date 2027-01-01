@@ -1,6 +1,6 @@
-# FoxCM
+# FoxCM 3.0.0
 
-FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持注册登录、投稿与播放、搜索、评论点赞、个人主页，以及带统计、编辑、审核和存储管理能力的后台。账号认证统一交给 [Cdifit](https://docs.cdifit.com)（密码登录、两步验证、OAuth），站点本身不保存用户密码。
+FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与播放、搜索、评论点赞、个人主页，以及带统计、编辑和存储管理能力的后台。账号认证统一交给 [Cdifit](https://docs.cdifit.com)（密码登录、两步验证、OAuth），站点本身不保存用户密码。
 
 ## 主要能力
 
@@ -8,7 +8,8 @@ FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持注册登�
 - **统一媒体存储**：视频与封面共用一套 WebDAV 配置（一个地址、账号、根目录），分别存放在 `视频根目录/videos/` 与 `视频根目录/covers/` 下。上传采用流式转发，视频播放/封面读取由服务端代理并支持 Range 断点续播；删除视频时同步清理远端或本地文件。
 - **本地回退**：WebDAV 未启用时，媒体保存在 `静态目录/uploads/`；启用后新上传写入 WebDAV。历史视频按自身的存储类型读取。
 - **后台管理**：概览统计；用户搜索、角色调整、受保护的删除；视频搜索、分类/标题/简介编辑、存储位置展示与删除；评论列表与删除；站点标题；WebDAV 配置与连接测试。
-- **统一前端**：`static/css/app.css` 提供统一的 CSS 变量、亮/暗色主题与组件样式；`static/js/app.js` 负责交互；页面模板不写内联脚本或样式。
+- **统一前端**：`static/css/app.css` 提供统一的平面化样式、亮/暗色主题与组件样式；`static/js/app.js` 负责交互；页面模板不写内联脚本或样式。
+- **配置文件**：程序自动读取 `config.env`，支持环境变量覆盖，也可通过 `FOXCM_CONFIG` 指定任意路径。
 - **安全**：服务端内存会话、Signed Cookie、会话登录后轮换、CSRF 校验、登录/2FA 限流、管理员权限校验、上传大小与类型检查、CSP 等安全响应头。
 
 ## 快速开始
@@ -17,23 +18,24 @@ FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持注册登�
 
 ```bash
 go mod download
-cp .env.example .env   # 可选：按需修改并导入环境变量
+go run . -version
 go test ./...
 go run .
 ```
 
-默认监听 `http://localhost:6544`，数据保存在 `./data`，上传文件保存在 `./static/uploads`。静态资源与模板随着仓库提供，无需额外构建前端。
+程序会自动读取当前目录下的 `config.env`，默认监听 `http://localhost:6544`，数据保存在 `./data`，上传文件回退保存在 `./static/uploads`。静态资源与模板随仓库和发行包提供，无需额外构建前端。
 
-> PowerShell 可直接设置环境变量，例如 `$env:FOXCM_ADDR='127.0.0.1:6544'; go run .`。程序不会自动读取 `.env` 文件，需由 shell 或部署平台导入。
+> 环境变量优先级高于 `config.env`，例如 PowerShell 中可临时覆盖：`$env:FOXCM_ADDR='127.0.0.1:6544'; go run .`。配置项名称和说明见仓库中的 [`config.env`](./config.env)。
 
 首次通过 Cdifit 登录且系统里没有管理员时，该账号会自动成为管理员。也可以在登录前设置 `FOXCM_ADMIN_EMAILS`（逗号分隔）指定管理员邮箱；已存在的账号不会被重复创建，Cdifit 账号按 Cdifit 用户 ID/邮箱关联本地资料。
 
 ## 配置
 
-进程级配置通过环境变量提供：
+进程级配置来自 `config.env` 或环境变量，优先级为：**进程环境变量 → `FOXCM_CONFIG` 指定的文件 → 当前目录 `config.env` → 可执行文件同目录 `config.env`**。加载配置文件后，配置中以相对路径书写的目录会相对于该配置文件所在目录解析，因此可在任意工作目录启动发行包。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
+| `FOXCM_CONFIG` | 自动查找 | 显式指定配置文件路径；找不到时启动失败 |
 | `FOXCM_ADDR` | `:6544` | 监听地址 |
 | `FOXCM_DATA_DIR` | `./data` | JSON 数据目录 |
 | `FOXCM_STATIC_DIR` | `./static` | 静态资源与本地上传目录 |
@@ -45,6 +47,8 @@ go run .
 | `CDIFIT_CLIENT_ID` | 空 | OAuth 客户端 ID；与 secret 同时提供才显示 OAuth 按钮 |
 | `CDIFIT_CLIENT_SECRET` | 空 | OAuth 客户端密钥 |
 | `CDIFIT_REDIRECT_URI` | 自动推导 | 需与 Cdifit 应用登记的回调一致，通常为 `https://你的域名/auth/oauth/callback` |
+
+配置文件为简单的 `KEY=VALUE` 文本，支持整行 `#` 注释、可选 `export` 前缀和成对引号；不解析行尾注释，因此包含 `#` 的密码不会被截断。
 
 Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2FA `POST /api/v4/session/token/2fa`，退出 `DELETE /api/v4/session/token`，用户信息 `POST /api/v4/session/oauth/userinfo`，OAuth 授权 `GET /session/authorize`、换取令牌 `POST /api/v4/session/oauth/token`。图形验证码（错误码 40026）当前不支持，遇到时请使用 OAuth 登录。
 
@@ -76,13 +80,17 @@ Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2F
 
 ```text
 FoxCM/
-├── main.go / config.go / auth.go        # 路由、进程配置、Cdifit 与会话
+├── main.go / config.go / version.go     # 路由、进程与文件配置、版本号
+├── auth.go                              # Cdifit 与会话
 ├── store.go / models.go                 # JSON 数据、业务操作与数据结构
 ├── handlers_*.go                        # 页面、认证、媒体、互动、后台
-├── templates/                           # 页面模板（base/index/login/upload/play/profile/search/admin）
+├── config.env / VERSION                 # 默认配置与发行版本
+├── templates/                           # 页面模板
 ├── static/css/app.css, static/js/app.js # 统一前端样式与交互
 ├── static/uploads/{videos,covers,avatars}
-├── app_test.go                          # Cdifit/WebDAV 集成测试
+├── tools/release/main.go                # 跨平台发行打包工具
+├── build-release.ps1 / build-release.sh # 发行构建入口
+├── app_test.go / config_test.go         # 集成测试与配置测试
 └── data/                                # 运行数据（按需创建）
 ```
 
@@ -97,15 +105,56 @@ FoxCM/
 ## 开发与验证
 
 ```bash
-go test ./...   # 包含模拟 Cdifit、模拟 WebDAV 的集成测试
+go test ./...
 go vet ./...
-go build -o build/foxcm .
+go run . -version
 ```
 
-测试覆盖密码登录与 2FA、OAuth PKCE、权限与 CSRF、统一 WebDAV 上传/读取 Range/删除、本地回退，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。
+测试覆盖配置文件解析与优先级、密码登录与 2FA、OAuth PKCE、权限与 CSRF、统一 WebDAV 上传/读取 Range/删除、本地回退，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。
+
+## 版本与发行包
+
+当前版本为 **3.0.0**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。
+
+生成包含配置文件和运行资源的发行包：
+
+```powershell
+# Windows PowerShell
+.\build-release.ps1
+# 或手动指定版本
+.\build-release.ps1 -Version 3.0.0
+```
+
+```sh
+# Linux / macOS
+sh ./build-release.sh
+# 或手动指定版本
+sh ./build-release.sh 3.0.0
+```
+
+构建脚本会交叉编译以下平台，输出到 `build/release/`：
+
+| 平台 | 架构 | 产物 |
+| --- | --- | --- |
+| Windows | amd64（64 位） | `foxcm-3.0.0-windows-amd64.zip` |
+| Linux | amd64（x86_64） | `foxcm-3.0.0-linux-amd64.tar.gz` |
+| Linux | arm64（aarch64） | `foxcm-3.0.0-linux-arm64.tar.gz` |
+
+每个压缩包都包含可执行文件、**`config.env`**、`static/`（不含本地上传数据）、`templates/`、`VERSION`、`README.md` 与 `LICENSE`。同时生成 `SHA256SUMS.txt` 便于校验。解压后进入发行目录，按需编辑 `config.env` 再启动：
+
+```powershell
+.\foxcm.exe
+```
+
+```sh
+./foxcm
+```
+
+本地单平台构建可使用 `build.bat`（Windows）或 `sh ./build.sh`，产物同样位于 `build/` 并附带 `config.env` 与运行资源。
 
 ## 部署提示
 
+- 发行包已包含可执行文件、`config.env`、`static/` 和 `templates/`；请直接编辑发行目录中的 `config.env`，不要把本地上传目录或运行数据打回发行包。
 - 反代后请设置 `FOXCM_COOKIE_SECURE=true` 与固定的 `FOXCM_SESSION_SECRET`，并把 `CDIFIT_REDIRECT_URI` 设为外部可访问的 HTTPS 地址。
 - 上传大小限制：视频 500 MiB、封面 10 MiB、头像 5 MiB；Nginx 的 `client_max_body_size` 需不低于此值，并为 `/media/` 关闭代理缓冲以改善视频拖动体验。
 - WebDAV 凭据以明文保存在 `system.json` 中（接口不返回），请限制 `data/` 目录权限并做好备份。
