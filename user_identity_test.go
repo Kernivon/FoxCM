@@ -116,8 +116,9 @@ func TestCdifitIdentifierUsesOfficialProfileFields(t *testing.T) {
 	if result.User.Username != "中文昵称" {
 		t.Fatalf("display name = %q, want 中文昵称", result.User.Username)
 	}
-	if result.User.Avatar != "https://www.cdifit.cn/api/v4/user/avatar/lpua" {
-		t.Fatalf("avatar = %q", result.User.Avatar)
+	wantAvatar := srv.URL + "/api/v4/user/avatar/lpua"
+	if result.User.Avatar != wantAvatar {
+		t.Fatalf("avatar = %q, want direct Cdifit endpoint %q", result.User.Avatar, wantAvatar)
 	}
 
 	user, err := client.UserInfo(context.Background(), "access-profile")
@@ -126,6 +127,9 @@ func TestCdifitIdentifierUsesOfficialProfileFields(t *testing.T) {
 	}
 	if user.ID != "lpua" {
 		t.Fatalf("userinfo identity = %q, want sub %q", user.ID, "lpua")
+	}
+	if user.Avatar != wantAvatar {
+		t.Fatalf("userinfo avatar = %q, want direct Cdifit endpoint %q", user.Avatar, wantAvatar)
 	}
 }
 
@@ -150,6 +154,27 @@ func TestCdifitIdentifierFallsBackToUserInfoSub(t *testing.T) {
 	}
 	if result.User.ID != "aNhE" {
 		t.Fatalf("identity = %q, want userinfo sub %q", result.User.ID, "aNhE")
+	}
+	if want := srv.URL + "/api/v4/user/avatar/aNhE"; result.User.Avatar != want {
+		t.Fatalf("avatar = %q, want direct Cdifit endpoint %q", result.User.Avatar, want)
+	}
+}
+
+func TestCdifitAvatarURLUsesDirectDocumentedEndpoint(t *testing.T) {
+	cases := []struct {
+		base, id, want string
+	}{
+		{"https://www.cdifit.cn", "aNhE", "https://www.cdifit.cn/api/v4/user/avatar/aNhE"},
+		{"https://www.cdifit.cn/", "a/b?c", "https://www.cdifit.cn/api/v4/user/avatar/a%2Fb%3Fc"},
+		{"https://auth.example.com/prefix/?ignored=1#fragment", "lpua", "https://auth.example.com/prefix/api/v4/user/avatar/lpua"},
+		{"https://auth.example.com", "", ""},
+		{"javascript:alert(1)", "lpua", ""},
+		{"", "lpua", ""},
+	}
+	for _, tc := range cases {
+		if got := cdifitAvatarURL(tc.base, tc.id); got != tc.want {
+			t.Fatalf("cdifitAvatarURL(%q, %q) = %q, want %q", tc.base, tc.id, got, tc.want)
+		}
 	}
 }
 

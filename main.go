@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -31,6 +32,9 @@ type App struct {
 	webdavMu     sync.Mutex
 	webdavClient *webdavClient
 	webdavConfig WebDAVConfig
+
+	uploadsMu sync.Mutex
+	uploads   map[string]*pendingUpload
 }
 
 const (
@@ -42,14 +46,18 @@ const (
 )
 
 func newApp(cfg AppConfig) (*App, error) {
+	if strings.TrimSpace(cfg.UploadDir) == "" {
+		cfg.UploadDir = filepath.Join(cfg.DataDir, "upload-staging")
+	}
 	for _, dir := range []string{
-		cfg.DataDir, cfg.VideoDir, cfg.CoverDir, cfg.AvatarDir,
+		cfg.DataDir, cfg.VideoDir, cfg.CoverDir, cfg.AvatarDir, cfg.UploadDir,
 	} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return nil, err
 		}
 	}
 	store := NewStore(cfg.DataDir)
+	store.SetCdifitBaseURL(cfg.CdifitBaseURL)
 	if err := store.Load(); err != nil {
 		return nil, err
 	}
@@ -64,7 +72,9 @@ func newApp(cfg AppConfig) (*App, error) {
 		cdifit:   newCdifitClient(cfg.CdifitBaseURL, cfg.CdifitClientID, cfg.CdifitClientSecret),
 		renderer: renderer,
 		limiter:  newLoginLimiter(loginAttemptMax, loginAttemptSpan),
+		uploads:  map[string]*pendingUpload{},
 	}
+	app.pruneUploadSessions()
 	return app, nil
 }
 
@@ -143,6 +153,10 @@ func (a *App) router() *gin.Engine {
 	r.POST("/upload", a.requireAuth(), a.handleUploadSubmit)
 	r.GET("/user/:id", a.handleProfile)
 
+	r.POST("/api/uploads", a.requireAuth(), a.handleUploadInit)
+	r.POST("/api/uploads/:id/video", a.requireAuth(), a.handleUploadVideo)
+	r.DELETE("/api/uploads/:id", a.requireAuth(), a.handleUploadCancel)
+
 	r.GET("/media/videos/:filename", a.handleMediaVideo)
 	r.HEAD("/media/videos/:filename", a.handleMediaVideo)
 	r.GET("/media/covers/:filename", a.handleMediaCover)
@@ -186,7 +200,7 @@ func (a *App) securityHeaders() gin.HandlerFunc {
 		// Allow direct WebDAV/CDN playback URLs and their redirect targets. Scripts
 		// and styles stay locked to this origin; video/image hosts do not gain code
 		// execution privileges from these directives.
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https: http:; media-src 'self' https: http:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; media-src 'self' https: http:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
 		c.Next()
 	}
 }
@@ -198,8 +212,8 @@ func (a *App) limitBody() gin.HandlerFunc {
 			return
 		}
 		limit := int64(maxJSONBody)
-		switch c.Request.URL.Path {
-		case "/upload":
+		switch {
+		case c.Request.URL.Path == "/upload" || strings.HasPrefix(c.Request.URL.Path, "/api/uploads"):
 			limit = uploadBodyLimit
 		default:
 			if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {

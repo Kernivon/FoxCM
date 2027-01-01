@@ -362,7 +362,6 @@ type cdifitSessionData struct {
 		Email    string     `json:"email"`
 		Nickname string     `json:"nickname"`
 		Username string     `json:"username"`
-		Avatar   string     `json:"avatar"`
 	} `json:"user"`
 	Token        cdifitTokenPayload `json:"token"`
 	AccessToken  string             `json:"access_token"`
@@ -375,7 +374,6 @@ type cdifitUserInfo struct {
 	Name              string     `json:"name"`
 	PreferredUsername string     `json:"preferred_username"`
 	Email             string     `json:"email"`
-	Picture           string     `json:"picture"`
 }
 
 // firstCdifitID returns the first non-empty provider identifier. Cdifit's
@@ -532,8 +530,8 @@ func (c *CdifitClient) sessionFromData(raw json.RawMessage) (CdifitLoginResult, 
 		ID:       firstCdifitID(data.User.CdifitID, data.User.ID),
 		Email:    strings.TrimSpace(data.User.Email),
 		Username: strings.TrimSpace(data.User.Username),
-		Avatar:   data.User.Avatar,
 	}
+	user.Avatar = cdifitAvatarURL(c.baseURL, user.ID)
 	if user.Username == "" {
 		user.Username = strings.TrimSpace(data.User.Nickname)
 	}
@@ -574,6 +572,7 @@ func (c *CdifitClient) enrichUser(ctx context.Context, result CdifitLoginResult)
 	} else if result.User.ID == "" {
 		result.User.ID = strings.TrimSpace(string(info.Sub))
 	}
+	result.User.Avatar = cdifitAvatarURL(c.baseURL, result.User.ID)
 	if result.User.Email == "" {
 		result.User.Email = strings.TrimSpace(info.Email)
 	}
@@ -581,9 +580,6 @@ func (c *CdifitClient) enrichUser(ctx context.Context, result CdifitLoginResult)
 		result.User.Username = strings.TrimSpace(info.PreferredUsername)
 	} else if result.User.Username == "" && info.Name != "" {
 		result.User.Username = strings.TrimSpace(info.Name)
-	}
-	if result.User.Avatar == "" || result.User.Avatar == "file" {
-		result.User.Avatar = info.Picture
 	}
 	return result
 }
@@ -634,6 +630,7 @@ func (c *CdifitClient) Login(ctx context.Context, email, password string) (Cdifi
 	if strings.TrimSpace(result.User.ID) == "" {
 		return CdifitLoginResult{}, &CdifitError{Code: 500, Message: "Cdifit 未返回用户标识"}
 	}
+	result.User.Avatar = cdifitAvatarURL(c.baseURL, result.User.ID)
 	return result, nil
 }
 
@@ -661,6 +658,7 @@ func (c *CdifitClient) Verify2FA(ctx context.Context, twoFASession, code string)
 	if strings.TrimSpace(result.User.ID) == "" {
 		return CdifitLoginResult{}, &CdifitError{Code: 500, Message: "Cdifit 未返回用户标识"}
 	}
+	result.User.Avatar = cdifitAvatarURL(c.baseURL, result.User.ID)
 	return result, nil
 }
 
@@ -766,7 +764,6 @@ func (c *CdifitClient) UserInfo(ctx context.Context, accessToken string) (Cdifit
 		ID:       firstCdifitID(info.CdifitID, info.Sub),
 		Email:    strings.TrimSpace(info.Email),
 		Username: strings.TrimSpace(info.PreferredUsername),
-		Avatar:   info.Picture,
 	}
 	if user.Username == "" {
 		user.Username = strings.TrimSpace(info.Name)
@@ -774,6 +771,7 @@ func (c *CdifitClient) UserInfo(ctx context.Context, accessToken string) (Cdifit
 	if user.ID == "" {
 		return CdifitUser{}, &CdifitError{Code: 500, Message: "Cdifit 未返回用户标识"}
 	}
+	user.Avatar = cdifitAvatarURL(c.baseURL, user.ID)
 	return user, nil
 }
 

@@ -21,6 +21,7 @@ type AppConfig struct {
 	VideoDir     string
 	CoverDir     string
 	AvatarDir    string
+	UploadDir    string
 	SessionKey   []byte
 	CookieSecure bool
 
@@ -57,14 +58,16 @@ func loadAppConfig() (AppConfig, error) {
 		secret = base64.RawURLEncoding.EncodeToString(buf)
 	}
 
+	dataDir := envOr("FOXCM_DATA_DIR", "./data")
 	cfg := AppConfig{
 		Addr:               envOr("FOXCM_ADDR", ":6544"),
-		DataDir:            envOr("FOXCM_DATA_DIR", "./data"),
+		DataDir:            dataDir,
 		StaticDir:          staticDir,
 		TemplateDir:        envOr("FOXCM_TEMPLATE_DIR", "./templates"),
 		VideoDir:           filepath.Join(staticDir, "uploads", "videos"),
 		CoverDir:           filepath.Join(staticDir, "uploads", "covers"),
 		AvatarDir:          filepath.Join(staticDir, "uploads", "avatars"),
+		UploadDir:          envOr("FOXCM_UPLOAD_DIR", filepath.Join(dataDir, "upload-staging")),
 		SessionKey:         []byte(secret),
 		CookieSecure:       envBool("FOXCM_COOKIE_SECURE", false),
 		AdminEmails:        parseAdminEmails(os.Getenv("FOXCM_ADMIN_EMAILS")),

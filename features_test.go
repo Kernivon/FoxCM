@@ -12,10 +12,10 @@ import (
 func TestRemoteAvatarsComeFromCdifit(t *testing.T) {
 	cdifit := newFakeCdifit(t)
 	site := newTestSite(t, cdifit, nil)
-	avatar := "https://cdn.cdifit.example/avatars/admin.png"
+	avatar := cdifit.server.URL + "/api/v4/user/avatar/cdifit-admin-001"
 
 	seeded, err := site.app.store.UpsertCdifitUser(CdifitUser{
-		ID: "cdifit-admin-001", Email: "admin@example.com", Username: "Admin Fox", Avatar: avatar,
+		ID: "cdifit-admin-001", Email: "admin@example.com", Username: "Admin Fox", Avatar: "https://cdn.cdifit.example/should-be-ignored.png",
 	}, nil)
 	if err != nil {
 		t.Fatalf("seed user: %v", err)
@@ -32,6 +32,9 @@ func TestRemoteAvatarsComeFromCdifit(t *testing.T) {
 	_, body := site.request(client, http.MethodGet, "/", nil, "", nil)
 	if !strings.Contains(body, `src="`+avatar+`"`) {
 		t.Fatalf("header does not use the Cdifit avatar: %s", body)
+	}
+	if strings.Contains(body, "/media/avatars/") {
+		t.Fatalf("header still proxies or serves a local avatar: %s", body)
 	}
 
 	resp, body := site.request(client, http.MethodGet, "/user/Admin%20Fox", nil, "", nil)
@@ -65,6 +68,25 @@ func TestRemoteAvatarsComeFromCdifit(t *testing.T) {
 	}
 	if updated.AvatarURLPath() != avatar {
 		t.Fatalf("unsafe avatar replaced a valid Cdifit avatar: %q", updated.AvatarURLPath())
+	}
+}
+
+func TestStoredAvatarURLIsReplacedWithDirectCdifitEndpoint(t *testing.T) {
+	dir := t.TempDir()
+	writeIdentityFixture(t, dir, "users.json", `[{"id":"aNhE","username":"北啊呢","email":"chinese@example.com","is_admin":true,"avatar_filename":"legacy-avatar.png","avatar_url":"https://old.example.com/media/avatars/proxy.png"}]`)
+
+	store := NewStore(dir)
+	store.SetCdifitBaseURL("https://www.cdifit.cn/")
+	if err := store.Load(); err != nil {
+		t.Fatalf("load stored user: %v", err)
+	}
+	want := "https://www.cdifit.cn/api/v4/user/avatar/aNhE"
+	user, ok := store.UserByID("aNhE")
+	if !ok || user.AvatarURLPath() != want {
+		t.Fatalf("stored user avatar = %q (found=%v), want direct endpoint %q", user.AvatarURLPath(), ok, want)
+	}
+	if users := store.Users(); len(users) != 1 || users[0].AvatarURLPath() != want {
+		t.Fatalf("listed user avatar was not resolved directly: %+v", users)
 	}
 }
 

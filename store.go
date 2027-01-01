@@ -42,12 +42,13 @@ func parseTime(value string) time.Time {
 // Store owns all mutable application data. Every exported method is safe for
 // concurrent use and returns copies so handlers never mutate shared state.
 type Store struct {
-	mu       sync.RWMutex
-	dataDir  string
-	users    []User
-	videos   []Video
-	comments map[string][]Comment
-	config   SystemConfig
+	mu            sync.RWMutex
+	dataDir       string
+	cdifitBaseURL string
+	users         []User
+	videos        []Video
+	comments      map[string][]Comment
+	config        SystemConfig
 }
 
 func NewStore(dataDir string) *Store {
@@ -58,6 +59,29 @@ func NewStore(dataDir string) *Store {
 	}
 	s.config.WebDAV.Root = DefaultWebDAVRoot
 	return s
+}
+
+// SetCdifitBaseURL sets the public Cdifit origin used to derive avatar URLs.
+// It must be called before serving requests.
+func (s *Store) SetCdifitBaseURL(baseURL string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cdifitBaseURL = strings.TrimSpace(baseURL)
+}
+
+// avatarURLForUser returns the direct Cdifit avatar endpoint for canonical
+// Cdifit identities. Stored profile picture URLs are intentionally ignored so
+// existing accounts get the same direct URL without logging in again.
+func (s *Store) avatarURLForUser(u User) string {
+	if direct := cdifitAvatarURL(s.cdifitBaseURL, u.ID); direct != "" {
+		return direct
+	}
+	return u.AvatarURLPath()
+}
+
+func (s *Store) withResolvedAvatar(u User) User {
+	u.AvatarURL = s.avatarURLForUser(u)
+	return u
 }
 
 func (s *Store) Load() error {
@@ -182,6 +206,7 @@ func (s *Store) loadVideosLocked(legacyUsers map[string]string) (bool, error) {
 		return false, err
 	}
 	changed := false
+	usedFCV := map[string]bool{}
 	for i := range s.videos {
 		v := &s.videos[i]
 		if mapped := mapLegacyUserID(v.UserID, legacyUsers); mapped != v.UserID {
@@ -208,6 +233,30 @@ func (s *Store) loadVideosLocked(legacyUsers map[string]string) (bool, error) {
 		}
 		if v.UploadTime == "" {
 			v.UploadTime = v.CreatedAt
+		}
+		id := strings.ToUpper(strings.TrimSpace(v.FCVID))
+		if id != "" && usedFCV[id] {
+			id = ""
+		}
+		if id == "" {
+			for attempt := 0; attempt < 8; attempt++ {
+				candidate, err := newFCVID()
+				if err != nil {
+					return false, err
+				}
+				if !usedFCV[candidate] {
+					id = candidate
+					break
+				}
+			}
+			if id == "" {
+				return false, errors.New("无法为旧视频生成唯一的 FCV ID")
+			}
+		}
+		usedFCV[id] = true
+		if v.FCVID != id {
+			v.FCVID = id
+			changed = true
 		}
 	}
 	return changed, nil
@@ -334,6 +383,9 @@ func (s *Store) Users() []User {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := append([]User(nil), s.users...)
+	for i := range out {
+		out[i] = s.withResolvedAvatar(out[i])
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
@@ -347,7 +399,7 @@ func (s *Store) UserByID(id string) (User, bool) {
 	}
 	for _, u := range s.users {
 		if u.ID == id {
-			return u, true
+			return s.withResolvedAvatar(u), true
 		}
 	}
 	return User{}, false
@@ -358,7 +410,7 @@ func (s *Store) UserByUsername(username string) (User, bool) {
 	defer s.mu.RUnlock()
 	for _, u := range s.users {
 		if strings.EqualFold(u.Username, username) {
-			return u, true
+			return s.withResolvedAvatar(u), true
 		}
 	}
 	return User{}, false
@@ -440,7 +492,7 @@ func (s *Store) UpsertCdifitUser(info CdifitUser, adminEmails map[string]bool) (
 			ID:        identity,
 			Email:     email,
 			IsAdmin:   (len(s.users) == 0 && len(adminEmails) == 0) || adminEmails[email],
-			AvatarURL: sanitizeAvatarURL(info.Avatar),
+			AvatarURL: s.avatarURLForUser(User{ID: identity}),
 			CreatedAt: now,
 			LastLogin: now,
 		}
@@ -469,11 +521,9 @@ func (s *Store) UpsertCdifitUser(info CdifitUser, adminEmails map[string]bool) (
 		if adminEmails[strings.ToLower(user.Email)] {
 			user.IsAdmin = true
 		}
-		// Cdifit is the single source of truth for avatars. Keep the last
-		// valid remote value when a profile response temporarily omits it.
-		if avatar := sanitizeAvatarURL(info.Avatar); avatar != "" {
-			user.AvatarURL = avatar
-		}
+		// Avatar addresses are derived from the Cdifit account identifier.
+		// Ignore stale stored URLs, including older userinfo picture values.
+		user.AvatarURL = s.avatarURLForUser(user)
 		user.LastLogin = now
 		s.users[idx] = user
 	}
@@ -706,7 +756,7 @@ func (s *Store) AdminUsers(query string, page, pageSize int) ([]AdminUserRow, in
 				continue
 			}
 		}
-		rows = append(rows, AdminUserRow{User: u, VideoCount: counts[u.ID]})
+		rows = append(rows, AdminUserRow{User: s.withResolvedAvatar(u), VideoCount: counts[u.ID]})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
 	page, pageSize = normalizePage(page, pageSize)
@@ -717,13 +767,41 @@ func (s *Store) AdminUsers(query string, page, pageSize int) ([]AdminUserRow, in
 
 // ---- Videos ----
 
+// videoIndexLocked resolves a canonical public FCV ID first, then legacy media
+// identifiers. Comments remain keyed by the immutable media filename.
+func (s *Store) videoIndexLocked(id string) int {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return -1
+	}
+	for i := range s.videos {
+		if s.videos[i].FCVID != "" && s.videos[i].FCVID == id {
+			return i
+		}
+	}
+	for i := range s.videos {
+		if s.videos[i].VideoFilename == id {
+			return i
+		}
+	}
+	for i := range s.videos {
+		if s.videos[i].UUID != "" && s.videos[i].UUID == id {
+			return i
+		}
+	}
+	for i := range s.videos {
+		if s.videos[i].FCVID != "" && strings.EqualFold(s.videos[i].FCVID, id) {
+			return i
+		}
+	}
+	return -1
+}
+
 func (s *Store) GetVideo(filename string) (Video, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, v := range s.videos {
-		if v.VideoFilename == filename {
-			return v.Copy(), true
-		}
+	if idx := s.videoIndexLocked(filename); idx >= 0 {
+		return s.videos[idx].Copy(), true
 	}
 	return Video{}, false
 }
@@ -804,9 +882,27 @@ func (s *Store) UserVideos(userID string) []Video {
 func (s *Store) AddVideo(v Video) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if strings.TrimSpace(v.FCVID) == "" {
+		for attempt := 0; attempt < 8; attempt++ {
+			candidate, err := newFCVID()
+			if err != nil {
+				return err
+			}
+			if s.videoIndexLocked(candidate) < 0 {
+				v.FCVID = candidate
+				break
+			}
+		}
+		if v.FCVID == "" {
+			return errors.New("无法生成唯一的 FCV ID")
+		}
+	}
 	for _, existing := range s.videos {
 		if existing.VideoFilename == v.VideoFilename {
 			return errors.New("视频文件名已存在")
+		}
+		if existing.FCVID != "" && strings.EqualFold(existing.FCVID, v.FCVID) {
+			return errors.New("FCV ID 已存在")
 		}
 	}
 	s.videos = append(s.videos, v.Copy())
@@ -819,19 +915,18 @@ func (s *Store) UpdateVideo(filename, title, description, category string) (Vide
 	if !isAllowedCategory(category) {
 		return Video{}, errInvalidCategory
 	}
-	for i := range s.videos {
-		if s.videos[i].VideoFilename == filename {
-			s.videos[i].Title = title
-			s.videos[i].Description = description
-			s.videos[i].Category = category
-			s.videos[i].UpdatedAt = nowString()
-			if err := s.saveVideosLocked(); err != nil {
-				return Video{}, err
-			}
-			return s.videos[i].Copy(), nil
-		}
+	idx := s.videoIndexLocked(filename)
+	if idx < 0 {
+		return Video{}, errNotFound
 	}
-	return Video{}, errNotFound
+	s.videos[idx].Title = title
+	s.videos[idx].Description = description
+	s.videos[idx].Category = category
+	s.videos[idx].UpdatedAt = nowString()
+	if err := s.saveVideosLocked(); err != nil {
+		return Video{}, err
+	}
+	return s.videos[idx].Copy(), nil
 }
 
 // DeleteVideo removes a record and its comments, returning the deleted video
@@ -839,43 +934,41 @@ func (s *Store) UpdateVideo(filename, title, description, category string) (Vide
 func (s *Store) DeleteVideo(filename string) (Video, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := range s.videos {
-		if s.videos[i].VideoFilename == filename {
-			v := s.videos[i].Copy()
-			s.videos = append(s.videos[:i], s.videos[i+1:]...)
-			delete(s.comments, filename)
-			if err := s.saveVideosLocked(); err != nil {
-				return v, err
-			}
-			if err := s.saveCommentsLocked(); err != nil {
-				return v, err
-			}
-			return v, nil
-		}
+	idx := s.videoIndexLocked(filename)
+	if idx < 0 {
+		return Video{}, errNotFound
 	}
-	return Video{}, errNotFound
+	v := s.videos[idx].Copy()
+	s.videos = append(s.videos[:idx], s.videos[idx+1:]...)
+	delete(s.comments, v.VideoFilename)
+	if err := s.saveVideosLocked(); err != nil {
+		return v, err
+	}
+	if err := s.saveCommentsLocked(); err != nil {
+		return v, err
+	}
+	return v, nil
 }
 
 func (s *Store) RecordPlay(filename string) (Video, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := range s.videos {
-		if s.videos[i].VideoFilename == filename {
-			v := &s.videos[i]
-			v.PlayCount++
-			days := time.Since(parseTime(v.CreatedAt)).Hours() / 24
-			if days < 1 {
-				days = 1
-			}
-			v.ViewsPerDay = int(float64(v.PlayCount) / days)
-			v.UpdatedAt = nowString()
-			if err := s.saveVideosLocked(); err != nil {
-				return Video{}, err
-			}
-			return v.Copy(), nil
-		}
+	idx := s.videoIndexLocked(filename)
+	if idx < 0 {
+		return Video{}, errNotFound
 	}
-	return Video{}, errNotFound
+	v := &s.videos[idx]
+	v.PlayCount++
+	days := time.Since(parseTime(v.CreatedAt)).Hours() / 24
+	if days < 1 {
+		days = 1
+	}
+	v.ViewsPerDay = int(float64(v.PlayCount) / days)
+	v.UpdatedAt = nowString()
+	if err := s.saveVideosLocked(); err != nil {
+		return Video{}, err
+	}
+	return v.Copy(), nil
 }
 
 // ToggleVideoLike adds or removes a like for the user and keeps LikeCount in
@@ -883,29 +976,27 @@ func (s *Store) RecordPlay(filename string) (Video, error) {
 func (s *Store) ToggleVideoLike(filename string, userID string) (int, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := range s.videos {
-		if s.videos[i].VideoFilename != filename {
-			continue
+	idx := s.videoIndexLocked(filename)
+	if idx < 0 {
+		return 0, false, errNotFound
+	}
+	v := &s.videos[idx]
+	if existing, liked := removeString(v.LikedBy, userID); liked {
+		v.LikedBy = existing
+		if v.LikeCount > 0 {
+			v.LikeCount--
 		}
-		v := &s.videos[i]
-		if existing, liked := removeString(v.LikedBy, userID); liked {
-			v.LikedBy = existing
-			if v.LikeCount > 0 {
-				v.LikeCount--
-			}
-			if err := s.saveVideosLocked(); err != nil {
-				return 0, false, err
-			}
-			return v.LikeCount, false, nil
-		}
-		v.LikedBy = append(v.LikedBy, userID)
-		v.LikeCount++
 		if err := s.saveVideosLocked(); err != nil {
 			return 0, false, err
 		}
-		return v.LikeCount, true, nil
+		return v.LikeCount, false, nil
 	}
-	return 0, false, errNotFound
+	v.LikedBy = append(v.LikedBy, userID)
+	v.LikeCount++
+	if err := s.saveVideosLocked(); err != nil {
+		return 0, false, err
+	}
+	return v.LikeCount, true, nil
 }
 
 func (s *Store) SearchVideos(query, category string) []Video {
@@ -916,7 +1007,7 @@ func (s *Store) SearchVideos(query, category string) []Video {
 	out := []Video{}
 	for _, v := range s.videos {
 		if q != "" {
-			hay := strings.ToLower(v.Title + " " + v.Description + " " + v.Uploader + " " + v.Category)
+			hay := strings.ToLower(v.Title + " " + v.Description + " " + v.Uploader + " " + v.Category + " " + v.FCVID + " " + v.UUID + " " + v.VideoFilename)
 			if !strings.Contains(hay, q) {
 				continue
 			}
@@ -937,6 +1028,9 @@ func (s *Store) SearchVideos(query, category string) []Video {
 			}
 			if strings.Contains(strings.ToLower(v.Uploader), q) {
 				s += 2
+			}
+			if strings.Contains(strings.ToLower(v.FCVID), q) {
+				s += 5
 			}
 			return s
 		}
@@ -977,7 +1071,7 @@ func (s *Store) AdminVideos(query string, page, pageSize int) ([]AdminVideoRow, 
 	rows := make([]AdminVideoRow, 0, len(s.videos))
 	for _, v := range s.videos {
 		if q != "" {
-			hay := strings.ToLower(v.Title + " " + v.Uploader + " " + v.Category + " " + v.VideoFilename)
+			hay := strings.ToLower(v.Title + " " + v.Uploader + " " + v.Category + " " + v.FCVID + " " + v.UUID + " " + v.VideoFilename)
 			if !strings.Contains(hay, q) {
 				continue
 			}
@@ -998,6 +1092,11 @@ func (s *Store) AdminVideos(query string, page, pageSize int) ([]AdminVideoRow, 
 func (s *Store) CommentsForVideo(filename string) []Comment {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	idx := s.videoIndexLocked(filename)
+	if idx < 0 {
+		return []Comment{}
+	}
+	filename = s.videos[idx].VideoFilename
 	list := s.comments[filename]
 	out := make([]Comment, len(list))
 	for i, c := range list {
@@ -1005,7 +1104,7 @@ func (s *Store) CommentsForVideo(filename string) []Comment {
 		if c.UserID != "" {
 			for _, u := range s.users {
 				if u.ID == c.UserID {
-					out[i].AvatarURL = u.AvatarURLPath()
+					out[i].AvatarURL = s.avatarURLForUser(u)
 					break
 				}
 			}
@@ -1028,16 +1127,11 @@ func (s *Store) CommentsForVideoByUser(filename string, userID string) []Comment
 func (s *Store) AddComment(filename string, user User, text string) (Comment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	idx := -1
-	for i := range s.videos {
-		if s.videos[i].VideoFilename == filename {
-			idx = i
-			break
-		}
-	}
+	idx := s.videoIndexLocked(filename)
 	if idx < 0 {
 		return Comment{}, errNotFound
 	}
+	filename = s.videos[idx].VideoFilename
 	nextID := 0
 	for _, c := range s.comments[filename] {
 		if c.ID > nextID {
@@ -1068,6 +1162,11 @@ func (s *Store) AddComment(filename string, user User, text string) (Comment, er
 func (s *Store) DeleteComment(filename string, commentID int) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	videoIdx := s.videoIndexLocked(filename)
+	if videoIdx < 0 {
+		return false, errNotFound
+	}
+	filename = s.videos[videoIdx].VideoFilename
 	list := s.comments[filename]
 	idx := -1
 	for i := range list {
@@ -1098,6 +1197,11 @@ func (s *Store) DeleteComment(filename string, commentID int) (bool, error) {
 func (s *Store) ToggleCommentLike(filename string, commentID int, userID string) (Comment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	videoIdx := s.videoIndexLocked(filename)
+	if videoIdx < 0 {
+		return Comment{}, errNotFound
+	}
+	filename = s.videos[videoIdx].VideoFilename
 	list := s.comments[filename]
 	for i := range list {
 		if list[i].ID != commentID {
@@ -1125,20 +1229,28 @@ func (s *Store) AdminComments(query string, page, pageSize int) ([]AdminCommentR
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	titles := map[string]string{}
+	publicIDs := map[string]string{}
+	searchText := map[string]string{}
 	for _, v := range s.videos {
 		titles[v.VideoFilename] = v.Title
+		publicIDs[v.VideoFilename] = v.PublicID()
+		searchText[v.VideoFilename] = strings.ToLower(v.FCVID + " " + v.UUID + " " + v.VideoFilename)
 	}
 	q := strings.ToLower(strings.TrimSpace(query))
 	rows := []AdminCommentRow{}
 	for filename, list := range s.comments {
 		for _, c := range list {
 			if q != "" {
-				hay := strings.ToLower(c.Text + " " + c.Username + " " + filename + " " + titles[filename])
+				hay := strings.ToLower(c.Text + " " + c.Username + " " + filename + " " + titles[filename] + " " + searchText[filename])
 				if !strings.Contains(hay, q) {
 					continue
 				}
 			}
-			rows = append(rows, AdminCommentRow{Comment: c.Copy(), VideoTitle: titles[filename], VideoID: filename})
+			publicID := publicIDs[filename]
+			if publicID == "" {
+				publicID = filename
+			}
+			rows = append(rows, AdminCommentRow{Comment: c.Copy(), VideoTitle: titles[filename], VideoID: publicID})
 		}
 	}
 	sort.SliceStable(rows, func(i, j int) bool {

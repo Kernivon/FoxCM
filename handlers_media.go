@@ -481,7 +481,7 @@ func (a *App) handleUploadPage(c *gin.Context) {
 	a.renderUpload(c, http.StatusOK, "", "", "", DefaultCategory)
 }
 
-func (a *App) handleUploadSubmit(c *gin.Context) {
+func (a *App) handleUploadSubmitLegacy(c *gin.Context) {
 	user, _ := a.currentUser(c)
 	ctx := c.Request.Context()
 	if err := c.Request.ParseMultipartForm(16 << 20); err != nil {

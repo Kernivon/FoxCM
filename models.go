@@ -118,7 +118,29 @@ func sanitizeAvatarURL(raw string) string {
 	return u.String()
 }
 
+// cdifitAvatarURL builds Cdifit's documented avatar endpoint from the account
+// identifier. The URL is used as the browser's image source; FoxCM never
+// downloads or proxies the avatar. Userinfo responses may omit picture or
+// return a URL on another host, so neither is relied upon.
+func cdifitAvatarURL(baseURL, userID string) string {
+	rawBase := strings.TrimSpace(baseURL)
+	userID = strings.TrimSpace(userID)
+	if rawBase == "" || userID == "" {
+		return ""
+	}
+	u, err := url.Parse(rawBase)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return ""
+	}
+	u.RawQuery = ""
+	u.Fragment = ""
+	base := strings.TrimRight(u.String(), "/")
+	return sanitizeAvatarURL(base + "/api/v4/user/avatar/" + url.PathEscape(userID))
+}
+
 type Video struct {
+	FCVID            string   `json:"fcv_id,omitempty"`
+	UUID             string   `json:"uuid,omitempty"`
 	VideoFilename    string   `json:"video_filename"`
 	CoverFilename    string   `json:"cover_filename"`
 	Title            string   `json:"title"`
@@ -155,7 +177,13 @@ func (v Video) MediaURL() string { return "/media/videos/" + url.PathEscape(v.Vi
 func (v Video) CoverURLPath() string {
 	return "/media/covers/" + url.PathEscape(v.CoverFilename)
 }
-func (v Video) PlayURL() string { return "/play/" + url.PathEscape(v.VideoFilename) }
+func (v Video) PublicID() string {
+	if v.FCVID != "" {
+		return v.FCVID
+	}
+	return v.VideoFilename
+}
+func (v Video) PlayURL() string { return "/play/" + url.PathEscape(v.PublicID()) }
 
 func (v Video) Copy() Video {
 	out := v
