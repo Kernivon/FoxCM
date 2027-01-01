@@ -251,6 +251,203 @@
     });
   });
 
+  // Two-stage upload: cover first, then video ---------------------------------
+  function initUploadForm(form) {
+    const progress = document.getElementById('upload-progress');
+    const progressTitle = document.getElementById('upload-progress-title');
+    const progressPercent = document.getElementById('upload-progress-percent');
+    const progressFill = document.getElementById('upload-progress-fill');
+    const progressBar = document.getElementById('upload-progress-bar');
+    const progressDetail = document.getElementById('upload-progress-detail');
+    const cancelButton = document.getElementById('upload-cancel');
+    const submitButton = form.querySelector('[data-submit-button]');
+    const coverInput = document.getElementById('cover-file');
+    const videoInput = document.getElementById('video-file');
+    const titleInput = document.getElementById('title');
+    const categoryInput = document.getElementById('category');
+    const descriptionInput = document.getElementById('description');
+    const stepElements = {
+      cover: form.querySelector('[data-upload-step="cover"]'),
+      video: form.querySelector('[data-upload-step="video"]'),
+      finish: form.querySelector('[data-upload-step="finish"]'),
+    };
+    let activeXHR = null;
+    let session = null;
+    let uploading = false;
+    let finished = false;
+    let cancelRequested = false;
+    let aborted = false;
+    let currentStep = 'cover';
+    let currentPercent = 0;
+
+    const abortedError = () => {
+      const error = new Error('上传已取消');
+      error.aborted = true;
+      return error;
+    };
+
+    const setStep = (name, state) => {
+      const element = stepElements[name];
+      if (!element) return;
+      element.classList.remove('is-active', 'is-done', 'is-error');
+      if (state) element.classList.add(`is-${state}`);
+      const label = element.querySelector('.upload-step-state');
+      if (label) {
+        label.textContent = state === 'active' ? '上传中' : state === 'done' ? '完成' : state === 'error' ? '失败' : '等待';
+      }
+    };
+
+    const updateProgress = (percent, title, detail) => {
+      const value = Math.max(0, Math.min(100, Math.round(percent)));
+      currentPercent = value;
+      if (progressTitle && title) progressTitle.textContent = title;
+      if (progressDetail && detail != null) progressDetail.textContent = detail;
+      if (progressPercent) progressPercent.textContent = `${value}%`;
+      if (progressFill) progressFill.style.width = `${value}%`;
+      if (progressBar) progressBar.setAttribute('aria-valuenow', String(value));
+    };
+
+    const uploadBody = (url, body, onProgress) => new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      activeXHR = xhr;
+      xhr.open('POST', url);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Accept', 'application/json');
+      xhr.setRequestHeader('X-CSRF-Token', csrf);
+      xhr.upload.addEventListener('progress', (event) => {
+        if (event.lengthComputable && event.total > 0) onProgress(event.loaded, event.total);
+      });
+      xhr.addEventListener('load', () => {
+        if (activeXHR === xhr) activeXHR = null;
+        let data = null;
+        try { data = JSON.parse(xhr.responseText); } catch (_) { /* non-JSON proxy error */ }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data || {});
+          return;
+        }
+        reject(new Error((data && data.error) || `上传失败（HTTP ${xhr.status}）`));
+      });
+      xhr.addEventListener('error', () => {
+        if (activeXHR === xhr) activeXHR = null;
+        reject(new Error('网络连接中断，上传失败'));
+      });
+      xhr.addEventListener('abort', () => {
+        if (activeXHR === xhr) activeXHR = null;
+        reject(abortedError());
+      });
+      xhr.send(body);
+    });
+
+    if (cancelButton) {
+      cancelButton.addEventListener('click', () => {
+        cancelRequested = true;
+        if (activeXHR) activeXHR.abort();
+      });
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (uploading) return;
+      const cover = coverInput && coverInput.files && coverInput.files[0];
+      const video = videoInput && videoInput.files && videoInput.files[0];
+      if (!cover || !video) {
+        toast('请选择封面图片和视频文件', 'error');
+        return;
+      }
+      for (const input of [coverInput, videoInput]) {
+        const max = Number(input.dataset.maxSize || 0);
+        const file = input.files && input.files[0];
+        if (file && max > 0 && file.size > max) {
+          toast(`文件过大，请选择不超过 ${formatBytes(max)} 的文件`, 'error');
+          return;
+        }
+      }
+
+      uploading = true;
+      finished = false;
+      cancelRequested = false;
+      aborted = false;
+      session = null;
+      currentStep = 'cover';
+      form.dataset.uploading = 'true';
+      if (submitButton) submitButton.disabled = true;
+      if (progress) {
+        progress.hidden = false;
+        progress.dataset.state = 'active';
+      }
+      if (cancelButton) cancelButton.hidden = false;
+      Object.keys(stepElements).forEach((name) => setStep(name, ''));
+      setStep('cover', 'active');
+      updateProgress(0, '正在上传封面', '准备封面数据…');
+
+      try {
+        const coverBody = new FormData();
+        coverBody.append('title', titleInput ? titleInput.value.trim() : '');
+        coverBody.append('category', categoryInput ? categoryInput.value : '');
+        coverBody.append('description', descriptionInput ? descriptionInput.value.trim() : '');
+        coverBody.append('cover', cover, cover.name);
+        const initData = await uploadBody('/api/uploads', coverBody, (loaded, total) => {
+          const percent = Math.round((loaded / total) * 15);
+          updateProgress(percent, '正在上传封面', `${formatBytes(loaded)} / ${formatBytes(total)}`);
+        });
+        if (cancelRequested) throw abortedError();
+        session = initData;
+        setStep('cover', 'done');
+        setStep('video', 'active');
+        currentStep = 'video';
+        updateProgress(15, '正在上传视频', `视频编号 ${initData.fcv_id} · 准备数据…`);
+
+        const videoBody = new FormData();
+        videoBody.append('video', video, video.name);
+        const result = await uploadBody(`/api/uploads/${encodeURIComponent(initData.upload_id)}/video`, videoBody, (loaded, total) => {
+          const ratio = loaded / total;
+          const percent = 15 + Math.round(ratio * 85);
+          updateProgress(ratio >= 1 ? 99 : Math.min(99, percent), '正在上传视频', `${formatBytes(loaded)} / ${formatBytes(total)} · ${initData.fcv_id}`);
+        });
+        if (cancelRequested) throw abortedError();
+        finished = true;
+        session = null;
+        setStep('video', 'done');
+        setStep('finish', 'done');
+        currentStep = 'finish';
+        if (progress) progress.dataset.state = 'done';
+        updateProgress(100, '上传完成', `视频已发布 · ${result.fcv_id || initData.fcv_id}`);
+        if (cancelButton) cancelButton.hidden = true;
+        toast('视频已发布', 'success', 1800);
+        const target = result.play_url || `/play/${encodeURIComponent(result.fcv_id || initData.fcv_id)}`;
+        window.setTimeout(() => window.location.assign(target), 450);
+      } catch (error) {
+        if (error && error.aborted) {
+          aborted = true;
+          toast('上传已取消', 'info', 2200);
+        } else {
+          const message = (error && error.message) || '上传失败，请稍后重试';
+          if (progress) progress.dataset.state = 'error';
+          setStep(currentStep, 'error');
+          updateProgress(currentPercent, '上传失败', message);
+          toast(message, 'error');
+        }
+      } finally {
+        activeXHR = null;
+        if (!finished) {
+          if (aborted && progress) progress.hidden = true;
+          if (cancelButton) cancelButton.hidden = true;
+          if (submitButton) submitButton.disabled = false;
+          const stale = session;
+          session = null;
+          if (stale && stale.upload_id) {
+            try { await api(`/api/uploads/${encodeURIComponent(stale.upload_id)}`, { method: 'DELETE' }); } catch (_) { /* best effort */ }
+          }
+        }
+        uploading = false;
+        delete form.dataset.uploading;
+      }
+    });
+  }
+
+  const uploadForm = document.getElementById('upload-form');
+  if (uploadForm) initUploadForm(uploadForm);
+
   // Forms and uploads -------------------------------------------------------
   document.addEventListener('submit', (event) => {
     if (event.defaultPrevented) return;
@@ -371,48 +568,23 @@
   if (playPage) {
     const videoFile = playPage.dataset.video;
     const encodedVideo = encodeURIComponent(videoFile);
-    const player = document.getElementById('video-player');
-
-    if (player) {
-      const fallbackSrc = player.dataset.fallbackSrc || '';
-      let usingFallback = false;
-      const resolveUrl = (value) => {
-        try { return new URL(value, window.location.href).href; } catch (_) { return value; }
-      };
-      if (fallbackSrc) {
-        const switchToFallback = () => {
-          if (usingFallback) return;
-          const current = player.getAttribute('src') || player.currentSrc || '';
-          if (!current || resolveUrl(current) === resolveUrl(fallbackSrc)) return;
-          usingFallback = true;
-          const resumeAt = Number.isFinite(player.currentTime) ? player.currentTime : 0;
-          player.addEventListener('loadedmetadata', () => {
-            if (resumeAt > 0) {
-              try { player.currentTime = resumeAt; } catch (_) { /* seek is best effort */ }
-            }
-          }, { once: true });
-          player.src = fallbackSrc;
-          player.load();
-          toast('直链播放失败，已切换为站点中转播放', 'info', 2600);
-        };
-        player.addEventListener('error', switchToFallback);
-        // The browser can reject a direct URL before this deferred script runs.
-        if (player.error) switchToFallback();
-      }
-      let counted = false;
-      player.addEventListener('play', async () => {
-        if (counted) return;
-        counted = true;
-        try {
-          const data = await api(`/api/videos/${encodedVideo}/play`, { method: 'POST' });
-          if (typeof data.play_count === 'number') {
-            document.querySelectorAll('.js-play-count').forEach((el) => { el.textContent = formatNumber(data.play_count); });
-          }
-        } catch (_) {
-          counted = false;
+    let counted = false;
+    window.addEventListener('foxcm:play', async () => {
+      if (counted) return;
+      counted = true;
+      try {
+        const data = await api(`/api/videos/${encodedVideo}/play`, { method: 'POST' });
+        if (typeof data.play_count === 'number') {
+          document.querySelectorAll('.js-play-count').forEach((el) => { el.textContent = formatNumber(data.play_count); });
         }
-      });
-    }
+      } catch (_) {
+        counted = false;
+      }
+    });
+    window.addEventListener('foxcm:toast', (event) => {
+      const detail = event.detail || {};
+      if (detail.message) toast(detail.message, detail.type || 'info', 2800);
+    });
 
     const likeButton = document.getElementById('like-button');
     if (likeButton) {
@@ -588,7 +760,7 @@
             recentList.innerHTML = '<div class="table-empty">还没有上传任何视频</div>';
           } else {
             recentList.innerHTML = items.map((video) => `
-              <a class="recent-item" href="/play/${encodeURIComponent(video.video_filename)}">
+              <a class="recent-item" href="/play/${encodeURIComponent(video.fcv_id || video.video_filename)}">
                 <img class="recent-thumb" src="/media/covers/${encodeURIComponent(video.cover_filename)}" alt="" loading="lazy">
                 <span class="recent-info">
                   <strong>${escapeHtml(video.title)}</strong>
@@ -660,7 +832,7 @@
               <td>
                 <div class="table-video">
                   <img class="table-thumb" src="/media/covers/${encodeURIComponent(video.cover_filename)}" alt="" loading="lazy">
-                  <div><strong>${escapeHtml(video.title)}</strong><span>${escapeHtml(video.uploader)} · ${escapeHtml(video.video_filename)}</span></div>
+                  <div><strong>${escapeHtml(video.title)}</strong><span>${escapeHtml(video.uploader)} · ${escapeHtml(video.fcv_id || video.video_filename)}</span></div>
                 </div>
               </td>
               <td data-label="分类"><span class="badge badge-soft">${escapeHtml(video.category || '其他')}</span></td>
@@ -680,7 +852,7 @@
               <td data-label="上传时间">${escapeHtml(video.created_at || video.upload_time || '—')}</td>
               <td class="align-right">
                 <div class="row-actions">
-                  <a class="btn btn-ghost btn-xs" href="/play/${encodeURIComponent(video.video_filename)}" target="_blank" rel="noopener">播放</a>
+                  <a class="btn btn-ghost btn-xs" href="/play/${encodeURIComponent(video.fcv_id || video.video_filename)}" target="_blank" rel="noopener">播放</a>
                   <button type="button" class="btn btn-ghost btn-xs" data-action="edit-video" data-filename="${escapeHtml(video.video_filename)}">编辑</button>
                   <button type="button" class="btn btn-danger-ghost btn-xs" data-action="delete-video" data-filename="${escapeHtml(video.video_filename)}">删除</button>
                 </div>

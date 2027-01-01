@@ -1,11 +1,11 @@
 {{define "content"}}
-<section class="page-section container play-page" id="play-page" data-video="{{.Video.VideoFilename}}">
+<script src="/static/vendor/artplayer/artplayer.js" defer></script>
+<script src="/static/js/player.js" defer></script>
+<section class="page-section container play-page" id="play-page" data-video="{{.Video.PublicID}}">
   <div class="play-grid">
     <div class="play-main">
       <div class="player-shell">
-        <video id="video-player" controls preload="metadata" poster="{{.Video.CoverURLPath}}" playsinline src="{{.VideoPlayURL}}" data-fallback-src="{{.VideoFallbackURL}}">
-          当前浏览器不支持 HTML5 视频播放，请更换浏览器或下载视频观看。
-        </video>
+        <div id="video-player" class="art-player" data-video="{{.Video.PublicID}}" data-title="{{.Video.Title}}" data-play-url="{{.VideoPlayURL}}" data-fallback-url="{{.VideoFallbackURL}}" data-poster="{{.Video.CoverURLPath}}" aria-label="视频播放器：{{.Video.Title}}"></div>
       </div>
 
       <article class="card video-detail">
@@ -55,7 +55,7 @@
         </div>
 
         {{if .LoggedIn}}
-          <form id="comment-form" class="comment-form" data-video="{{.Video.VideoFilename}}">
+          <form id="comment-form" class="comment-form" data-video="{{.Video.PublicID}}">
             <span class="avatar-stack avatar-stack-md">
               <span class="avatar avatar-md avatar-fallback" aria-hidden="true">{{initial .CurrentUser.Username}}</span>
               {{if .CurrentUser.AvatarURLPath}}<img class="avatar avatar-md avatar-img" src="{{.CurrentUser.AvatarURLPath}}" alt="" referrerpolicy="no-referrer">{{end}}
@@ -131,6 +131,7 @@
       <div class="card play-note-card">
         <h3>作品信息</h3>
         <dl class="info-list">
+          <div><dt>FCV ID</dt><dd><code class="fcv-code">{{.Video.FCVID}}</code></dd></div>
           <div><dt>分类</dt><dd>{{.Video.Category}}</dd></div>
           <div><dt>发布时间</dt><dd>{{.Video.CreatedAt}}</dd></div>
           <div><dt>文件大小</dt><dd>{{formatBytes .Video.VideoSize}}</dd></div>

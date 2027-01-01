@@ -1,10 +1,10 @@
-# FoxCM 3.1.1
+# FoxCM 3.1.2
 
 FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与播放、搜索、评论点赞、个人主页，以及带统计、编辑和存储管理能力的后台。账号认证统一交给 [Cdifit](https://docs.cdifit.com)（密码登录、两步验证、OAuth），站点本身不保存用户密码。
 
 ## 主要能力
 
-- **Cdifit 登录**：邮箱密码登录；`code=203` 时进入两步验证；配置 OAuth 应用后可使用带 PKCE 的授权码登录。Cdifit 的 access/refresh token 只保存在服务端内存中。用户头像直接使用 Cdifit 返回的头像地址，站点不再另存头像。密码登录与用户信息请求遇到瞬时连接中断（如 `EOF`、连接重置）会自动重试，一次性验证码和 OAuth 授权码不会重放。
+- **Cdifit 登录**：邮箱密码登录；`code=203` 时进入两步验证；配置 OAuth 应用后可使用带 PKCE 的授权码登录。Cdifit 的 access/refresh token 只保存在服务端内存中。用户头像直接使用 Cdifit 头像接口 `GET {CDIFIT_BASE_URL}/api/v4/user/avatar/{user_id}`，浏览器直连 Cdifit 加载，FoxCM 不代理、不缓存头像图片，也不依赖登录响应中的 `avatar` 或用户信息中的 `picture` 字段。密码登录与用户信息请求遇到瞬时连接中断（如 `EOF`、连接重置）会自动重试，一次性验证码和 OAuth 授权码不会重放。
 - **统一媒体存储**：视频与封面共用一套 WebDAV 配置（一个地址、账号、根目录），分别存放在 `视频根目录/videos/` 与 `视频根目录/covers/` 下。上传采用流式转发；视频播放优先使用 WebDAV 公开下载直链，直链不可用或未配置时自动回退到站点代理（完整透传 Range 断点续播）；封面通过站点代理读取。删除视频时同步清理远端或本地文件。
 - **本地回退**：WebDAV 未启用时，媒体保存在 `静态目录/uploads/`；启用后新上传写入 WebDAV。历史视频按自身的存储类型读取。
 - **后台管理**：概览统计；用户搜索、角色调整、受保护的删除；视频搜索、分类/标题/简介编辑、存储位置展示与删除；评论列表与删除；站点标题；WebDAV 配置、公开下载前缀与连接测试。
@@ -43,14 +43,14 @@ go run .
 | `FOXCM_SESSION_SECRET` | 每次启动随机 | Cookie 签名密钥；固定值可让会话在重启后仍有效 |
 | `FOXCM_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
 | `FOXCM_ADMIN_EMAILS` | 空 | 逗号分隔，登录时自动授予管理员 |
-| `CDIFIT_BASE_URL` | `https://www.cdifit.cn` | Cdifit 服务地址 |
+| `CDIFIT_BASE_URL` | `https://www.cdifit.cn` | Cdifit 服务地址；同时用于生成浏览器直连的头像接口地址，必须可被用户浏览器访问 |
 | `CDIFIT_CLIENT_ID` | 空 | OAuth 客户端 ID；与 secret 同时提供才显示 OAuth 按钮 |
 | `CDIFIT_CLIENT_SECRET` | 空 | OAuth 客户端密钥 |
 | `CDIFIT_REDIRECT_URI` | 自动推导 | 需与 Cdifit 应用登记的回调一致，通常为 `https://你的域名/auth/oauth/callback` |
 
 配置文件为简单的 `KEY=VALUE` 文本，支持整行 `#` 注释、可选 `export` 前缀和成对引号；不解析行尾注释，因此包含 `#` 的密码不会被截断。
 
-Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2FA `POST /api/v4/session/token/2fa`，退出 `DELETE /api/v4/session/token`，用户信息 `POST /api/v4/session/oauth/userinfo`，OAuth 授权 `GET /session/authorize`、换取令牌 `POST /api/v4/session/oauth/token`。图形验证码（错误码 40026）当前不支持，遇到时请使用 OAuth 登录。
+Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2FA `POST /api/v4/session/token/2fa`，退出 `DELETE /api/v4/session/token`，用户信息 `POST /api/v4/session/oauth/userinfo`，OAuth 授权 `GET /session/authorize`、换取令牌 `POST /api/v4/session/oauth/token`。头像直接使用 `GET /api/v4/user/avatar/{user_id}` 返回的图片，由浏览器向 Cdifit 发起请求；头像 URL 由账号标识生成，旧数据中保存的头像地址会在展示时被该直连接口替换。图形验证码（错误码 40026）当前不支持，遇到时请使用 OAuth 登录。
 
 ### 数据文件
 
@@ -120,7 +120,7 @@ go run . -version
 
 ## 版本与发行包
 
-当前版本为 **3.1.1**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。
+当前版本为 **3.1.2**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。
 
 生成包含配置文件和运行资源的发行包：
 
@@ -128,23 +128,23 @@ go run . -version
 # Windows PowerShell
 .\build-release.ps1
 # 或手动指定版本
-.\build-release.ps1 -Version 3.1.1
+.\build-release.ps1 -Version 3.1.2
 ```
 
 ```sh
 # Linux / macOS
 sh ./build-release.sh
 # 或手动指定版本
-sh ./build-release.sh 3.1.1
+sh ./build-release.sh 3.1.2
 ```
 
 构建脚本会交叉编译以下平台，输出到 `build/release/`：
 
 | 平台 | 架构 | 产物 |
 | --- | --- | --- |
-| Windows | amd64（64 位） | `foxcm-3.1.1-windows-amd64.zip` |
-| Linux | amd64（x86_64） | `foxcm-3.1.1-linux-amd64.tar.gz` |
-| Linux | arm64（aarch64） | `foxcm-3.1.1-linux-arm64.tar.gz` |
+| Windows | amd64（64 位） | `foxcm-3.1.2-windows-amd64.zip` |
+| Linux | amd64（x86_64） | `foxcm-3.1.2-linux-amd64.tar.gz` |
+| Linux | arm64（aarch64） | `foxcm-3.1.2-linux-arm64.tar.gz` |
 
 每个压缩包都包含可执行文件、**`config.env`**、`static/`（不含本地上传数据）、`templates/`、`VERSION`、`README.md` 与 `LICENSE`。同时生成 `SHA256SUMS.txt` 便于校验。解压后进入发行目录，按需编辑 `config.env` 再启动：
 

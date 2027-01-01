@@ -3,13 +3,13 @@
   <div class="page-heading">
     <div>
       <h1>上传视频</h1>
-      <p>填写视频信息，选择视频文件和封面图片。</p>
+      <p>填写视频信息，先上传封面，再上传视频。</p>
     </div>
     <a href="/" class="btn btn-ghost">返回首页</a>
   </div>
 
   <div class="upload-layout">
-    <form id="upload-form" class="card upload-form" action="/upload" method="post" enctype="multipart/form-data" data-submit-lock>
+    <form id="upload-form" class="card upload-form" action="/upload" method="post" enctype="multipart/form-data" data-upload-form>
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       {{if .Error}}<div class="alert alert-error" role="alert"><span>{{.Error}}</span></div>{{end}}
 
@@ -45,19 +45,6 @@
 
       <div class="file-grid">
         <div class="form-group">
-          <label class="form-label" for="video-file">视频文件 <span class="required">*</span></label>
-          <label class="file-drop" for="video-file" data-drop>
-            <input class="sr-only" id="video-file" name="video" type="file" accept="video/mp4,video/webm,video/quicktime,video/x-msvideo,video/x-matroska,.mp4,.webm,.mov,.avi,.mkv" data-file-name="#video-file-name" data-max-size="{{.MaxVideoBytes}}" required>
-            <span class="file-drop-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h3l2 2.5h6A2.5 2.5 0 0 1 20 11v5.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 10.5v6m0 0-2.3-2.3M12 16.5l2.3-2.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-            <strong>点击选择或拖入视频</strong>
-            <span class="file-drop-hint">MP4 / WebM / MOV / AVI / MKV · 最大 500 MB</span>
-          </label>
-          <p class="file-name" id="video-file-name">尚未选择视频文件</p>
-        </div>
-
-        <div class="form-group">
           <label class="form-label" for="cover-file">封面图片 <span class="required">*</span></label>
           <label class="file-drop file-drop-cover" for="cover-file" data-drop>
             <input class="sr-only" id="cover-file" name="cover" type="file" accept="image/jpeg,image/png,image/gif,image/webp,.jpg,.jpeg,.png,.gif,.webp" data-file-name="#cover-file-name" data-cover-preview="#cover-preview" data-max-size="{{.MaxCoverBytes}}" required>
@@ -69,6 +56,38 @@
             <span class="file-drop-hint">JPG / PNG / GIF / WebP · 最大 10 MB</span>
           </label>
           <p class="file-name" id="cover-file-name">尚未选择封面图片</p>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="video-file">视频文件 <span class="required">*</span></label>
+          <label class="file-drop" for="video-file" data-drop>
+            <input class="sr-only" id="video-file" name="video" type="file" accept="video/mp4,video/webm,video/quicktime,video/x-msvideo,video/x-matroska,.mp4,.webm,.mov,.avi,.mkv" data-file-name="#video-file-name" data-max-size="{{.MaxVideoBytes}}" required>
+            <span class="file-drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h3l2 2.5h6A2.5 2.5 0 0 1 20 11v5.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 10.5v6m0 0-2.3-2.3M12 16.5l2.3-2.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <strong>点击选择或拖入视频</strong>
+            <span class="file-drop-hint">MP4 / WebM / MOV / AVI / MKV · 最大 500 MB</span>
+          </label>
+          <p class="file-name" id="video-file-name">尚未选择视频文件</p>
+        </div>
+      </div>
+
+      <div class="upload-progress" id="upload-progress" hidden aria-live="polite">
+        <div class="upload-progress-head">
+          <strong id="upload-progress-title">准备上传</strong>
+          <span id="upload-progress-percent">0%</span>
+        </div>
+        <div class="upload-progress-track" id="upload-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="上传总进度">
+          <span class="upload-progress-fill" id="upload-progress-fill"></span>
+        </div>
+        <ol class="upload-steps">
+          <li data-upload-step="cover"><span class="upload-step-index">1</span><span class="upload-step-name">封面</span><span class="upload-step-state">等待</span></li>
+          <li data-upload-step="video"><span class="upload-step-index">2</span><span class="upload-step-name">视频</span><span class="upload-step-state">等待</span></li>
+          <li data-upload-step="finish"><span class="upload-step-index">3</span><span class="upload-step-name">发布</span><span class="upload-step-state">等待</span></li>
+        </ol>
+        <div class="upload-progress-foot">
+          <p class="upload-progress-detail" id="upload-progress-detail">请保持页面打开。</p>
+          <button type="button" class="btn btn-ghost btn-sm" id="upload-cancel" hidden>取消上传</button>
         </div>
       </div>
 
@@ -93,7 +112,7 @@
           <strong>{{if .WebDAVEnabled}}WebDAV 统一存储{{else}}本地存储{{end}}</strong>
         </div>
         {{if .WebDAVEnabled}}
-          <p>视频与封面会保存到管理员配置的 WebDAV 目录：<code>videos/</code> 与 <code>covers/</code>。播放时由本站代理，不暴露存储凭据。</p>
+          <p>视频与封面会保存到管理员配置的 WebDAV 目录：<code>videos/</code> 与 <code>covers/</code>。每个作品使用专属 UUID 作为文件名；播放器优先从 WebDAV 下载直链播放，不暴露存储凭据。</p>
         {{else}}
           <p>当前使用服务器本地磁盘保存视频与封面，管理员可在后台切换为 WebDAV 存储。</p>
         {{end}}

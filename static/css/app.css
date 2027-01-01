@@ -787,6 +787,78 @@ textarea.form-control { height: auto; min-height: 96px; padding: 9px 11px; resiz
 .file-drop-cover.has-preview .file-drop-icon,
 .file-drop-cover.has-preview strong,
 .file-drop-cover.has-preview .file-drop-hint { display: none; }
+.upload-progress {
+  margin: 14px 0 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.upload-progress[hidden] { display: none; }
+.upload-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+}
+.upload-progress-head strong { font-size: 0.86rem; font-weight: 600; }
+.upload-progress-head span { color: var(--brand); font-family: var(--font-mono); font-size: 0.8rem; font-weight: 600; }
+.upload-progress-track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+.upload-progress-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+.upload-progress[data-state="done"] .upload-progress-fill { background: var(--success); }
+.upload-progress[data-state="error"] .upload-progress-fill { background: var(--danger); }
+.upload-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.upload-steps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: 0.72rem;
+}
+.upload-step-index {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+}
+.upload-step-name { font-weight: 600; white-space: nowrap; }
+.upload-step-state { margin-left: auto; white-space: nowrap; font-size: 0.68rem; }
+.upload-steps li.is-active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
+.upload-steps li.is-done { border-color: var(--success); color: var(--success); }
+.upload-steps li.is-error { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+.upload-progress-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.upload-progress-detail { margin: 0; color: var(--text-2); font-size: 0.75rem; line-height: 1.5; overflow-wrap: anywhere; }
+.upload-progress[data-state="error"] .upload-progress-detail { color: var(--danger); }
 .upload-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .upload-actions .form-hint { text-align: center; }
 .tip-card, .storage-info-card { padding: 18px; }
@@ -812,6 +884,30 @@ textarea.form-control { height: auto; min-height: 96px; padding: 9px 11px; resiz
   background: #000;
 }
 .player-shell video { display: block; width: 100%; height: 100%; background: #000; }
+#video-player.art-player,
+#video-player.art-video-player { width: 100%; height: 100%; background: #000; }
+.player-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: 20px;
+  color: #fff;
+  text-align: center;
+}
+.player-unavailable strong { font-size: 0.88rem; }
+.player-unavailable span { color: rgba(255, 255, 255, 0.72); font-size: 0.76rem; }
+.fcv-code {
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  letter-spacing: 0.02em;
+}
 .video-detail { padding: 20px 22px; }
 .video-detail-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
 .video-detail-title { flex: 1 1 320px; min-width: 0; }
@@ -1285,6 +1381,8 @@ textarea.form-control { height: auto; min-height: 96px; padding: 9px 11px; resiz
   .brand-name { font-size: 1rem; }
   .header-upload { height: 32px; padding: 0 9px; font-size: 0.78rem; }
   .user-name { display: none; }
+  .upload-steps { grid-template-columns: 1fr; gap: 6px; }
+  .upload-progress { padding: 12px; }
   .user-chip { padding: 3px; }
   .user-chip .chevron { display: none; }
   .admin-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

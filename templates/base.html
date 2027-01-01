@@ -114,7 +114,7 @@
 {{end}}
 
 {{define "videoCard"}}
-<article class="video-card">
+<article class="video-card" data-video-id="{{.PublicID}}">
   <a class="video-thumb" href="{{.PlayURL}}" aria-label="播放 {{.Title}}">
     <img src="{{.CoverURLPath}}" alt="{{.Title}} 的封面" loading="lazy">
     <span class="video-category">{{.Category}}</span>
