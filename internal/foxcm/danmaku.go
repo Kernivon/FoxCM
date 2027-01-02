@@ -18,6 +18,7 @@ var (
 	errInvalidDanmakuContent = errors.New("弹幕不能为空且不能超过 80 个字符")
 	errInvalidDanmakuColor   = errors.New("不支持的弹幕颜色")
 	errInvalidDanmakuMode    = errors.New("不支持的弹幕显示方式")
+	errDanmakuForbidden      = errors.New("只能删除自己的弹幕")
 )
 
 var allowedDanmakuColors = map[string]bool{
@@ -150,7 +151,7 @@ func (s *Store) DeleteDanmaku(filename string, id int64, actor User) error {
 	}
 	item := list[found]
 	if item.UserID != actor.ID && video.UserID != actor.ID && !actor.IsAdmin {
-		return errors.New("只能删除自己的弹幕")
+		return errDanmakuForbidden
 	}
 	updated := append(list[:found], list[found+1:]...)
 	if len(updated) == 0 {
