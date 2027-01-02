@@ -1,12 +1,58 @@
 {{define "content"}}
 <script src="/static/vendor/artplayer/artplayer.js" defer></script>
 <script src="/static/js/player.js" defer></script>
+<script src="/static/js/danmaku.js" defer></script>
 <section class="page-section container play-page" id="play-page" data-video="{{.Video.PublicID}}">
   <div class="play-grid">
     <div class="play-main">
-      <div class="player-shell">
+      <div class="player-shell" id="player-shell">
         <div id="video-player" class="art-player" data-video="{{.Video.PublicID}}" data-title="{{.Video.Title}}" data-play-url="{{.VideoPlayURL}}" data-fallback-url="{{.VideoFallbackURL}}" data-poster="{{.Video.CoverURLPath}}" aria-label="视频播放器：{{.Video.Title}}"></div>
+        <div class="danmaku-layer" id="danmaku-layer" aria-hidden="true"></div>
       </div>
+
+      <section class="card danmaku-bar" id="danmaku-bar" data-video="{{.Video.PublicID}}" data-danmaku-count="{{.DanmakuCount}}" aria-label="弹幕">
+        <div class="danmaku-toolbar">
+          <button type="button" class="btn btn-ghost btn-sm danmaku-toggle" id="danmaku-toggle" aria-pressed="true" title="显示或隐藏弹幕">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6.5h16v10H9l-4 3v-3H4v-10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10h8M8 13h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <span>弹幕</span>
+            <span class="danmaku-count" id="danmaku-count">{{.DanmakuCount}}</span>
+          </button>
+          {{if .LoggedIn}}
+            <form class="danmaku-form" id="danmaku-form">
+              <label class="sr-only" for="danmaku-input">弹幕内容</label>
+              <input class="form-control danmaku-input" id="danmaku-input" name="content" maxlength="80" autocomplete="off" placeholder="发一条友善的弹幕吧…" required>
+              <div class="danmaku-options">
+                <fieldset class="danmaku-colors">
+                  <legend class="sr-only">弹幕颜色</legend>
+                  <label class="danmaku-color" title="白色"><input type="radio" name="danmaku-color" value="#ffffff" checked><span class="dm-swatch dm-swatch-white"></span><span class="sr-only">白色</span></label>
+                  <label class="danmaku-color" title="暖金"><input type="radio" name="danmaku-color" value="#ffd166"><span class="dm-swatch dm-swatch-gold"></span><span class="sr-only">暖金</span></label>
+                  <label class="danmaku-color" title="珊瑚"><input type="radio" name="danmaku-color" value="#ff7a85"><span class="dm-swatch dm-swatch-coral"></span><span class="sr-only">珊瑚</span></label>
+                  <label class="danmaku-color" title="青绿"><input type="radio" name="danmaku-color" value="#4ecdc4"><span class="dm-swatch dm-swatch-teal"></span><span class="sr-only">青绿</span></label>
+                  <label class="danmaku-color" title="薰衣草"><input type="radio" name="danmaku-color" value="#a78bfa"><span class="dm-swatch dm-swatch-lavender"></span><span class="sr-only">薰衣草</span></label>
+                  <label class="danmaku-color" title="天空蓝"><input type="radio" name="danmaku-color" value="#7dd3fc"><span class="dm-swatch dm-swatch-sky"></span><span class="sr-only">天空蓝</span></label>
+                </fieldset>
+                <select class="form-control danmaku-mode" id="danmaku-mode" name="mode" aria-label="弹幕显示方式">
+                  <option value="scroll">滚动</option>
+                  <option value="top">顶部</option>
+                </select>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm danmaku-send" id="danmaku-send">发送</button>
+            </form>
+          {{else}}
+            <div class="danmaku-login-prompt">
+              <span>登录后可以发送弹幕</span>
+              <a class="btn btn-secondary btn-sm" href="/login?next={{urlquery .Video.PlayURL}}">登录</a>
+            </div>
+          {{end}}
+        </div>
+        <div class="danmaku-foot">
+          <span class="form-hint" id="danmaku-hint">{{if .LoggedIn}}弹幕会出现在视频当前播放位置，发送后所有观众可见。{{else}}登录后参与弹幕互动。{{end}}</span>
+          <button type="button" class="link-btn" id="danmaku-list-toggle" aria-expanded="false" aria-controls="danmaku-panel">查看弹幕列表</button>
+        </div>
+        <div class="danmaku-panel" id="danmaku-panel" hidden>
+          <div class="danmaku-list" id="danmaku-list"></div>
+        </div>
+      </section>
 
       <article class="card video-detail">
         <div class="video-detail-head">
