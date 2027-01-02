@@ -166,6 +166,21 @@ func (s *Store) DeleteDanmaku(filename string, id int64, actor User) error {
 	return nil
 }
 
+// DanmakuVideoKey returns the video filename that owns a global danmaku id.
+// It is used to broadcast admin deletions to viewers of that video.
+func (s *Store) DanmakuVideoKey(id int64) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for filename, list := range s.danmaku {
+		for _, item := range list {
+			if item.ID == id {
+				return filename, true
+			}
+		}
+	}
+	return "", false
+}
+
 // DeleteDanmakuByID removes a danmaku by its global id (admin moderation does
 // not need to know which video it belongs to).
 func (s *Store) DeleteDanmakuByID(id int64, actor User) error {

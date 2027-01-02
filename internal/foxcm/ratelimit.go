@@ -4,6 +4,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -73,6 +74,29 @@ func (a *App) rateLimitKey(c *gin.Context) string {
 		return "user:" + user.ID
 	}
 	return "ip:" + c.ClientIP()
+}
+
+// globalRateLimit throttles every dynamic route per account/address so that
+// read endpoints, SSE reconnects and admin APIs are all protected too. Static
+// assets, media streaming and health probes are exempt so page loads do not
+// consume the API budget and orchestrator checks stay reliable.
+func (a *App) globalRateLimit() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+		if strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/media/") ||
+			path == "/healthz" || path == "/favicon.ico" {
+			c.Next()
+			return
+		}
+		key := "global|" + a.rateLimitKey(c)
+		if ok, retry := a.writeLimiter.allow(key, 600, 240); !ok {
+			c.Header("Retry-After", strconv.Itoa(retry))
+			apiError(c, http.StatusTooManyRequests, "请求过于频繁，请稍后再试")
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
 }
 
 func (a *App) rateLimit(action string, perMinute, burst float64) gin.HandlerFunc {

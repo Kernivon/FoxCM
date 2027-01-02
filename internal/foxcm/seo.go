@@ -36,6 +36,11 @@ func xmlEscape(s string) string {
 	return b.String()
 }
 
+// handleRobots serves robots.txt pointing crawlers at the sitemap.
+func (a *App) handleRobots(c *gin.Context) {
+	c.String(http.StatusOK, "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /upload\nDisallow: /history\nDisallow: /notifications\nDisallow: /playlists\nSitemap: %s/sitemap.xml\n", requestOrigin(c))
+}
+
 func (a *App) handleSitemap(c *gin.Context) {
 	origin := requestOrigin(c)
 	var b strings.Builder

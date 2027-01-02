@@ -245,13 +245,38 @@
   async function loadDanmaku() {
     try {
       const data = await request(baseUrl);
-      state.items = Array.isArray(data.items) ? data.items : [];
+      const loaded = Array.isArray(data.items) ? data.items : [];
+      const seen = new Set(loaded.map((item) => item.id));
+      const extra = state.items.filter((item) => !seen.has(item.id));
+      state.items = loaded.concat(extra);
       updateCount();
       if (panel && !panel.hidden) renderList();
       sync(true);
     } catch (error) {
       if (hint) hint.textContent = '弹幕加载失败，请稍后刷新页面重试。';
       notify(error.message || '弹幕加载失败', 'error');
+    }
+  }
+
+  function addIncoming(item) {
+    if (!item || item.id == null) return;
+    if (state.items.some((entry) => entry.id === item.id)) return;
+    const now = video ? Number(video.currentTime) || 0 : 0;
+    state.items.push(item);
+    if (item.time_sec < now - 0.5) state.emitted.add(item.id);
+    updateCount();
+    if (panel && !panel.hidden) renderList();
+    sync(false);
+  }
+
+  function removeIncoming(id) {
+    const numeric = Number(id);
+    const before = state.items.length;
+    state.items = state.items.filter((entry) => Number(entry.id) !== numeric);
+    state.emitted.delete(numeric);
+    if (state.items.length !== before) {
+      updateCount();
+      if (panel && !panel.hidden) renderList();
     }
   }
 
@@ -262,21 +287,49 @@
     try {
       const data = await request(`${baseUrl}?after=${after}`);
       const fresh = Array.isArray(data.items) ? data.items : [];
-      if (fresh.length) {
-        const now = video ? Number(video.currentTime) || 0 : 0;
-        for (const item of fresh) {
-          if (state.items.some((entry) => entry.id === item.id)) continue;
-          state.items.push(item);
-          if (item.time_sec < now - 0.5) state.emitted.add(item.id);
-        }
-        updateCount();
-        if (panel && !panel.hidden) renderList();
-        sync(false);
-      }
+      for (const item of fresh) addIncoming(item);
     } catch (_) {
       // Polling is best-effort; the next interval retries.
     } finally {
       state.polling = false;
+    }
+  }
+
+  function connectEvents() {
+    if (!('EventSource' in window)) return false;
+    try {
+      const source = new EventSource(`/api/videos/${encodeURIComponent(videoId)}/events`);
+      source.addEventListener('danmaku', (event) => {
+        if (!event.data) return;
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload && Array.isArray(payload.danmaku)) {
+            // Initial snapshot: merge without losing danmaku already loaded.
+            for (const item of payload.danmaku) addIncoming(item);
+          } else if (payload && payload.id != null) {
+            addIncoming(payload);
+          }
+        } catch (_) { /* ignore malformed payloads */ }
+      });
+      source.addEventListener('danmaku_delete', (event) => {
+        if (!event.data) return;
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload && payload.id != null) removeIncoming(payload.id);
+        } catch (_) { /* ignore malformed payloads */ }
+      });
+      source.addEventListener('open', () => {
+        state.polling = false;
+        if (hint && hint.textContent === '弹幕实时连接中断，正在重连…') hint.textContent = '';
+      });
+      source.addEventListener('error', () => {
+        // EventSource reconnects automatically; keep a hint for the user.
+        if (hint && video && !video.paused) hint.textContent = '弹幕实时连接中断，正在重连…';
+      });
+      window.addEventListener('pagehide', () => source.close(), { once: true });
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -365,6 +418,9 @@
 
   setEnabled(enabled, false);
   loadDanmaku();
-  const pollTimer = window.setInterval(pollDanmaku, 15000);
-  window.addEventListener('pagehide', () => window.clearInterval(pollTimer), { once: true });
+  if (!connectEvents()) {
+    // Fallback for browsers without EventSource: periodic polling.
+    const pollTimer = window.setInterval(pollDanmaku, 15000);
+    window.addEventListener('pagehide', () => window.clearInterval(pollTimer), { once: true });
+  }
 })();

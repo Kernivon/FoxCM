@@ -4,18 +4,22 @@ FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与�
 
 ## 主要能力
 
-- **Cdifit 登录**：邮箱密码登录；`code=203` 时进入两步验证；配置 OAuth 应用后可使用带 PKCE 的授权码登录。Cdifit 的 access/refresh token 只保存在服务端内存中。用户头像直接使用 Cdifit 头像接口 `GET {CDIFIT_BASE_URL}/api/v4/user/avatar/{user_id}`，浏览器直连 Cdifit 加载，FoxCM 不代理、不缓存头像图片，也不依赖登录响应中的 `avatar` 或用户信息中的 `picture` 字段。密码登录与用户信息请求遇到瞬时连接中断（如 `EOF`、连接重置）会自动重试，一次性验证码和 OAuth 授权码不会重放。
+- **Cdifit 登录**：邮箱密码登录；`code=203` 时进入两步验证；配置 OAuth 应用后可使用带 PKCE 的授权码登录。Cdifit 的 access/refresh token 随会话保存在服务端 SQLite 的 `sessions` 表中，不写入浏览器 Cookie；会话默认 7 天过期，登录成功后轮换会话 ID。用户头像直接使用 Cdifit 头像接口 `GET {CDIFIT_BASE_URL}/api/v4/user/avatar/{user_id}`，浏览器直连 Cdifit 加载，FoxCM 不代理、不缓存头像图片，也不依赖登录响应中的 `avatar` 或用户信息中的 `picture` 字段。密码登录与用户信息请求遇到瞬时连接中断（如 `EOF`、连接重置）会自动重试，一次性验证码和 OAuth 授权码不会重放。
 - **统一媒体存储**：视频与封面共用一套 WebDAV 配置（一个地址、账号、根目录），分别存放在 `视频根目录/videos/` 与 `视频根目录/covers/` 下。上传采用流式转发；视频播放优先使用 WebDAV 公开下载直链，直链不可用或未配置时自动回退到站点代理（完整透传 Range 断点续播）；封面通过站点代理读取。删除视频时同步清理远端或本地文件。
 - **本地回退**：WebDAV 未启用时，媒体保存在 `静态目录/uploads/`；启用后新上传写入 WebDAV。历史视频按自身的存储类型读取。
 - **互动与收藏**：登录用户可以点赞视频、收藏或取消收藏；个人主页提供“我的收藏”入口，`/favorites` 集中展示已收藏作品，视频列表支持按收藏数排序。
 - **创作者管理**：上传者可在播放页或个人主页进入编辑页，修改标题、分类和简介，或经确认后删除自己的视频；删除会同步清理视频与封面文件。其他普通用户无权编辑或删除，管理员保留管理权限。
 - **分享**：播放页提供分享弹窗，可复制视频链接、复制标题和链接、调用系统分享，或打开 QQ、微博分享页。
-- **弹幕**：登录用户可在播放页实时发送彩色弹幕（滚动或顶部停留），可切换显示、查看弹幕列表并删除自己发送的弹幕；视频上传者与管理员可删除该视频下的任意弹幕。弹幕随视频按时间轴展示，并适配 ArtPlayer 网页全屏。
+- **弹幕**：登录用户可在播放页实时发送彩色弹幕（滚动或顶部停留），可切换显示、查看弹幕列表并删除自己发送的弹幕；视频上传者与管理员可删除该视频下的任意弹幕。弹幕随视频按时间轴展示，并适配 ArtPlayer 网页全屏。新弹幕与删除通过 SSE（`GET /api/videos/:filename/events`）实时推送，浏览器不支持 EventSource 时自动退回 15 秒轮询。
+- **搜索**：按标题、简介、上传者与分类检索；优先使用 SQLite FTS5 全文索引，运行环境缺少 FTS5 时自动回退到 LIKE 子串匹配，结果每页 24 条。
+- **播放体验**：自动记录观看进度并在 `/history` 续播；播放页提供相关推荐、播放列表（`/playlists`，可公开或私密）、评论回复与消息中心（`/notifications`，通过 SSE 实时刷新未读徽章）。
+- **内容审核**：用户可举报视频、评论与弹幕；播放页与评论、弹幕输入会经过后台可配置的敏感词过滤；上传视频时若系统有 `ffprobe`，会按后台配置检查时长、最大宽度与最大高度。
+- **SEO 与 PWA**：播放页输出 canonical、Open Graph、Twitter Card 与 `og:image`，并提供 `/oembed`、`/sitemap.xml`、`/rss.xml`、`/robots.txt`、PWA manifest 与 Service Worker（离线缓存静态外壳）。
 - **狐币**：每位用户拥有狐币余额，每日签到领取随机奖励并记录连续签到；观看者可为他人视频投币，每个视频限投一次，费用由后台配置并计入创作者余额；后台支持金币配置与流水的查看、搜索和筛选。
-- **后台管理**：概览统计；用户搜索、角色调整、狐币调整、受保护的删除；视频搜索、分类/标题/简介编辑、存储位置展示与删除；评论列表与删除；站点标题；WebDAV 配置、公开下载前缀与连接测试；金币发放配置与余额流水。
-- **统一前端**：`static/css/app.css` 提供统一的平面化样式、亮/暗色主题与组件样式；移动端使用 2 列视频网格与后台卡片式数据列表；`static/js/app.js` 通过全局 `window.FoxCM` 客户端统一封装 Ajax、CSRF、错误提示和加载态，编辑、删除、退出等表单异步提交；视频封面启用原生懒加载；CSS/JS 与播放器资源按版本号缓存，升级后立即失效旧资源。
+- **后台管理**：概览统计；用户搜索、角色调整、狐币调整、受保护的删除；视频搜索、分类/标题/简介编辑、存储位置展示与删除；评论列表与删除；站点标题；WebDAV 配置、公开下载前缀与连接测试；金币发放配置与余额流水；“内容审核”标签页处理视频/评论/弹幕举报（已处理/驳回）、搜索并删除弹幕、配置敏感词与上传媒体限制（最长时长秒数、最大宽度、最大高度）。
+- **统一前端**：`static/css/app.css` 提供统一的平面化样式、亮/暗色主题与组件样式；移动端使用 2 列视频网格与后台卡片式数据列表；`static/js/app.js` 通过全局 `window.FoxCM` 客户端统一封装 Ajax、CSRF、错误提示和加载态，编辑、删除、退出等表单异步提交；`static/js/features.js` 提供历史续播进度、播放列表、通知中心、相关推荐、举报弹窗与后台内容审核；视频封面启用原生懒加载；CSS/JS 与播放器资源按版本号缓存，升级后立即失效旧资源。
 - **配置文件**：程序自动读取 `config.env`，支持环境变量覆盖，也可通过 `FOXCM_CONFIG` 指定任意路径。
-- **安全**：服务端内存会话、Signed Cookie、会话登录后轮换、CSRF 校验、登录/2FA 限流、管理员权限校验、上传大小与类型检查、CSP 等安全响应头。
+- **安全与稳定性**：会话持久化在 SQLite（Signed Cookie、登录后轮换、重启后仍有效）、CSRF 校验、登录/2FA 限流、全站令牌桶限流（读接口、SSE 重连与写接口均受保护，登录用户按账号、匿名按 IP；静态资源、媒体流与健康检查豁免）、管理员权限校验、上传大小/类型/FFprobe 时长分辨率检查、CSP 等安全响应头；提供 `/healthz` 健康探针与 SQLite `VACUUM INTO` 在线备份。
 
 ## 快速开始
 
@@ -47,6 +51,9 @@ go run ./cmd/foxcm
 | `FOXCM_TEMPLATE_DIR` | `./templates` | HTML 模板目录 |
 | `FOXCM_SESSION_SECRET` | 每次启动随机 | Cookie 签名密钥；固定值可让会话在重启后仍有效 |
 | `FOXCM_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
+| `FOXCM_BACKUP_DIR` | `$FOXCM_DATA_DIR/backups` | 在线备份目录（SQLite 快照与 `config.env` 副本） |
+| `FOXCM_BACKUP_INTERVAL` | `6h` | 自动备份间隔（Go duration，如 `30m`、`6h`；设为 `0` 关闭） |
+| `FOXCM_BACKUP_KEEP` | `7` | 备份目录中各自保留的最新数据库快照数与配置文件副本数 |
 | `FOXCM_ADMIN_EMAILS` | 空 | 逗号分隔，登录时自动授予管理员 |
 | `CDIFIT_BASE_URL` | `https://www.cdifit.cn` | Cdifit 服务地址；同时用于生成浏览器直连的头像接口地址，必须可被用户浏览器访问 |
 | `CDIFIT_CLIENT_ID` | 空 | OAuth 客户端 ID；与 secret 同时提供才显示 OAuth 按钮 |
@@ -59,7 +66,11 @@ Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2F
 
 ### 数据存储与升级
 
-`FOXCM_DATA_DIR` 下使用单个 SQLite 数据库 `foxcm.db`（WAL 模式），保存用户、视频、评论、站点与 WebDAV 配置、弹幕、金币流水等结构化数据；站点标题和统一 WebDAV 配置也在该数据库中，WebDAV 密码仅由后台读取，不会通过管理接口返回。媒体文件仍存放在 WebDAV 或 `static/uploads`，不在数据库中。
+`FOXCM_DATA_DIR` 下使用单个 SQLite 数据库 `foxcm.db`（WAL 模式），保存用户、视频、评论、站点与 WebDAV 配置、弹幕、金币流水、会话（`sessions`）、观看历史、播放列表、通知、举报与审核配置等结构化数据；站点标题和统一 WebDAV 配置也在该数据库中，WebDAV 密码仅由后台读取，不会通过管理接口返回。媒体文件仍存放在 WebDAV 或 `static/uploads`，不在数据库中。
+
+**健康检查**：`GET /healthz` 无需登录，检查 SQLite 连接与数据目录可写性，正常返回 200，异常返回 503，可直接接入负载均衡或进程守护的存活/就绪探针。
+
+**自动备份**：程序启动后立即执行一次在线备份，之后按 `FOXCM_BACKUP_INTERVAL`（默认 6 小时）执行。每次备份通过 SQLite `VACUUM INTO` 生成一致性快照 `foxcm-<时间戳>.db`，同时把当前 `config.env` 复制为 `config-<时间戳>.env`，并按 `FOXCM_BACKUP_KEEP`（默认 7）清理较旧快照。备份文件位于 `FOXCM_BACKUP_DIR`（默认 `data/backups/`），权限为 0600/0700。恢复时请停服后用最新快照替换 `foxcm.db`（并删除旧 `-wal`/`-shm` 文件）再启动。
 
 从 3.1.x 升级时首次启动会自动导入旧 JSON 数据（`users.json` / `user.json`、`videos.json`、`comments.json`、`system.json`）：程序会先规范化用户身份，再把完整快照写入 SQLite；**旧 JSON 文件会保留在数据目录中作为回退备份，不会被删除**。迁移是幂等的，已有数据库不会重复导入。旧版 `/user/<用户名>` 链接会以 301 跳转到 `/user/<cdifit_id>`。
 
@@ -81,7 +92,7 @@ Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2F
 
 上传时 FoxCM 会：
 
-1. 将视频/封面先落到临时文件并完成扩展名、内容类型与大小校验；未提供封面且系统有 FFmpeg 时自动提取 JPEG 封面并校验；
+1. 将视频/封面先落到临时文件并完成扩展名、内容类型与大小校验；未提供封面且系统有 FFmpeg 时自动提取 JPEG 封面并校验；若系统有 `ffprobe`，还会读取实际时长与分辨率，超过后台配置的时长/宽高上限时拒绝发布（`ffprobe` 不可用时记录日志并跳过该检查）；
 2. 流式 `PUT` 到 `<根目录>/videos/<文件名>` 与 `<根目录>/covers/<文件名>`，不把完整视频读入内存；
 3. 将元数据写入 SQLite，并在记录中保存各自的存储类型与最终远端 URL；
 4. 任一步失败时清理已上传的对象/临时文件，不留下半条记录。
@@ -90,11 +101,12 @@ Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2F
 
 ## 后台入口
 
-- `/admin`：仅管理员可访问。支持用户、视频、评论、站点设置、WebDAV 配置与金币管理，所有写操作需携带当前会话的 CSRF Token（前端脚本自动附带 `X-CSRF-Token`）。
+- `/admin`：仅管理员可访问。支持用户、视频、评论、站点设置、WebDAV 配置、金币管理与内容审核，所有写操作需携带当前会话的 CSRF Token（前端脚本自动附带 `X-CSRF-Token`）。
 - 用户删除：仍有内容时必须显式选择“同时删除其视频”，不能删除自己，且至少保留一名管理员。
 - 视频管理：可编辑标题、简介和分类；可查看存储方式与大小；删除时同步清理媒体文件。
 - 评论管理：可按关键词或视频文件名筛选并删除违规评论。
 - 金币管理：可配置每日签到奖励区间与单次投币费用，按用户调整狐币余额并填写原因，查询全部金币流水并按类型筛选。
+- 内容审核：处理视频、评论、弹幕举报（标记已处理或驳回）；搜索弹幕并按编号删除（删除会实时推送到视频的 SSE 订阅者）；配置敏感词列表（每行一个，命中评论、弹幕、标题/简介或举报理由时拒绝）与上传限制（最长时长、最大宽度、最大高度，0 表示不限制）。
 
 ## 目录结构
 
@@ -110,10 +122,20 @@ FoxCM/
 ├── internal/foxcm/uploads.go / ffmpeg.go # 分阶段上传与封面生成
 ├── internal/foxcm/coins.go              # 金币、签到与投币业务
 ├── internal/foxcm/danmaku.go            # 弹幕模型与安全校验
+├── internal/foxcm/events.go             # SSE 事件中心（视频弹幕与用户通知）
+├── internal/foxcm/ratelimit.go          # 全站与按操作令牌桶限流
+├── internal/foxcm/backup.go             # 健康探针与 SQLite 在线备份
+├── internal/foxcm/moderation.go         # 敏感词、举报与审核配置
+├── internal/foxcm/mediaprobe.go         # FFprobe 时长/分辨率探测与限制
+├── internal/foxcm/seo.go                # sitemap、RSS、oEmbed、manifest 与 Service Worker
+├── internal/foxcm/handlers_features.go  # 观看历史、播放列表、通知、回复与相关推荐接口
+├── internal/foxcm/store_features.go     # 历史、播放列表、通知、举报等存储操作
 ├── internal/foxcm/templates/            # 内嵌页面模板（发行时复制到包根目录 templates/）
 ├── config.env / VERSION                 # 默认配置与发行版本
 ├── static/css/app.css, static/js/app.js # 统一前端样式与交互
-├── static/js/player.js, danmaku.js      # ArtPlayer 与弹幕交互
+├── static/js/player.js, danmaku.js      # ArtPlayer 与弹幕交互（SSE 实时同步）
+├── static/js/features.js                # 历史续播、播放列表、通知、相关推荐、举报与审核
+├── .github/workflows/ci.yml             # CI：go vet / go build / go test / JS 语法检查
 ├── static/uploads/{videos,covers}
 ├── tools/release/main.go                # 跨平台发行打包工具
 ├── build-release.ps1 / build-release.sh # 发行构建入口
@@ -124,22 +146,30 @@ FoxCM/
 ## 接口概览
 
 - 页面：`/`、`/search`、`/play/:filename`、`/user/:cdifit_id`（旧用户名链接自动跳转）、`/favorites`、`/video/:filename/edit`、`/login`、`/login/2fa`、`/upload`、`/admin`。
+- 新页面与站点资源：`/history`、`/notifications`、`/playlists`、`/playlists/:id`、`/healthz`、`/sitemap.xml`、`/rss.xml`、`/robots.txt`、`/oembed`、`/manifest.webmanifest`、`/sw.js`。
 - 创作者操作：`POST /video/:filename/edit`（提交标题、分类、简介修改）、`POST /video/:filename/delete`（删除自己的作品，管理员同样可用）。
 - 认证：`POST /login`、`POST /login/2fa`、`POST /logout`、`GET /auth/oauth/start`、`GET /auth/oauth/callback`（`/register` 仅跳转到登录页）。
 - 分阶段上传：`POST /api/uploads`（创建上传任务并保存可选封面；无 FFmpeg 时封面必填）、`POST /api/uploads/:id/video`（上传视频文件并在需要时用 FFmpeg 生成封面）、`POST /upload`（发布作品）、`DELETE /api/uploads/:id`（取消并清理临时目录）。
 - 媒体：`GET/HEAD /media/videos/:filename`、`GET/HEAD /media/covers/:filename`、`GET/HEAD /media/avatars/:filename`（头像上传已停用，该路由仅兼容旧版本地头像）。
 - 互动 API：`POST /api/videos/:filename/play`、`/like`、`/favorite`、`/tip`、`/comments`、`DELETE /api/videos/:filename/comments/:id`、`POST /api/videos/:filename/comments/:id/like`。
-- 弹幕 API：`GET/POST /api/videos/:filename/danmaku`、`DELETE /api/videos/:filename/danmaku/:id`；发送和删除需要登录，发送时前端自动附带 CSRF Token。
+- 弹幕 API：`GET/POST /api/videos/:filename/danmaku`、`DELETE /api/videos/:filename/danmaku/:id`、`GET /api/videos/:filename/events`（SSE 实时推送与初始快照）；发送和删除需要登录，发送时前端自动附带 CSRF Token。
 - 狐币 API：`GET /api/coins/me`、`POST /api/coins/checkin`、`POST /api/videos/:filename/tip`。
-- 后台 API：`/api/admin/overview|users|videos|comments|settings|webdav/test|coins/transactions`，以及 `/api/admin/users/:id/coins`、`/api/admin/coins/settings` 等写操作。
+- 观看与社交 API：`GET/POST /api/videos/:filename/history`、`GET /api/history`、`GET /api/videos/:filename/related`、回复评论（`POST /api/videos/:filename/comments` 携带 `parent_id`）、`/api/notifications`（含 `POST /read` 与 `/events` SSE）、`/api/playlists` 及 `/api/playlists/:id/videos` 的增删改查。
+- 举报与审核 API：`POST /api/videos/:filename/report`、`POST /api/comments/:id/report`、`POST /api/danmaku/:id/report`。
+- 后台 API：`/api/admin/overview|users|videos|comments|settings|webdav/test|coins/transactions|reports|danmaku`，以及 `/api/admin/users/:id/coins`、`/api/admin/coins/settings`、`/api/admin/reports/:id/status`、`/api/admin/moderation` 等写操作。
+- 限流：全站动态请求 600 次/分钟（突发 240，登录用户按账号、匿名按 IP，静态资源/媒体流/`/healthz` 豁免）；写操作另有独立限额（上传初始化 6 次/分钟、点赞与收藏 60 次/分钟、投币与评论 10 次/分钟、弹幕 60 次/分钟、举报 10 次/分钟、播放列表 30 次/分钟、签到 10 次/分钟等），超限返回 `429` 与 `Retry-After`。
 
 ## 开发与验证
 
 ```bash
 go test ./...
 go vet ./...
+go build ./...
+for f in static/js/*.js; do node --check "$f"; done
 go run ./cmd/foxcm -version
 ```
+
+仓库内置 GitHub Actions CI（`.github/workflows/ci.yml`），在 push 与 pull request 时自动执行 `go vet ./...`、`go build ./...`、`go test ./...`，并用 Node 20 对 `static/js/*.js` 做语法检查。
 
 测试覆盖配置文件解析与优先级、密码登录与 2FA、OAuth PKCE、Cdifit 瞬时连接中断重试、权限与 CSRF、SQLite 持久化与旧 JSON 迁移、统一 WebDAV 上传/读取 Range/删除、本地回退、分阶段上传进度与取消、FFmpeg PATH 检测与自动/必填封面流程、UUID 文件命名、公开视频 ID、播放器直链回退、收藏与点赞持久化、上传者编辑/删除权限及分享元数据、金币签到/投币与余额一致性、弹幕权限/校验/持久化，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。
 
@@ -187,7 +217,9 @@ sh ./build-release.sh 3.2.2
 
 - 发行包已包含可执行文件、`config.env`、`static/` 和 `templates/`；请直接编辑发行目录中的 `config.env`，不要把本地上传目录或运行数据打回发行包。
 - 反代后请设置 `FOXCM_COOKIE_SECURE=true` 与固定的 `FOXCM_SESSION_SECRET`，并把 `CDIFIT_REDIRECT_URI` 设为外部可访问的 HTTPS 地址。
-- 上传大小限制：视频 500 MiB、封面 10 MiB；用户头像直接使用 Cdifit 头像地址，不占用本站上传体积。安装 FFmpeg 并加入 `PATH` 后，未选择封面的上传会自动截取视频首帧；否则上传页和接口会强制要求封面。Nginx 的 `client_max_body_size` 需不低于上传限制，并为 `/media/` 关闭代理缓冲以改善视频拖动体验。
+- SSE 端点（`/api/videos/:filename/events`、`/api/notifications/events`）经反向代理时请关闭响应缓冲（Nginx：`proxy_buffering off; proxy_read_timeout 3600s;`），并将 `/healthz` 配置为健康检查地址。
+- 自动备份默认写入 `data/backups/`，请确保磁盘空间充足并将备份目录纳入异地备份或监控；恢复步骤见上文“数据存储与升级”。
+- 上传大小限制：视频 500 MiB、封面 10 MiB；用户头像直接使用 Cdifit 头像地址，不占用本站上传体积。安装 FFmpeg 并加入 `PATH` 后，未选择封面的上传会自动截取视频首帧；否则上传页和接口会强制要求封面。安装 `ffprobe`（通常随 FFmpeg 安装包提供）后可启用时长与分辨率上限检查。Nginx 的 `client_max_body_size` 需不低于上传限制，并为 `/media/` 关闭代理缓冲以改善视频拖动体验。
 - WebDAV 凭据保存在 SQLite 数据库 `foxcm.db` 中（接口不返回），请限制 `data/` 目录权限并做好备份。
 
 ## 许可

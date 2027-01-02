@@ -7,17 +7,23 @@
 ### Added
 
 - **SEO 与分享**：视频播放页补充 Open Graph、Twitter Card、canonical、oEmbed（`/oembed`）、`/rss.xml`、`/sitemap.xml`、`/robots.txt` 与 PWA manifest / Service Worker。
+- **会话持久化与运维**：登录/匿名会话、CSRF token、OAuth 状态改存 SQLite `sessions` 表，服务重启后会话仍有效（部署时设置固定的 `FOXCM_SESSION_SECRET`）；新增 `/healthz` 健康探针（检查 SQLite 连接与数据目录可写）与定时在线备份：启动时立即备份并按 `FOXCM_BACKUP_INTERVAL`（默认 `6h`）用 `VACUUM INTO` 生成一致性快照，复制 `config.env`，按 `FOXCM_BACKUP_KEEP`（默认 7）清理旧备份，备份目录由 `FOXCM_BACKUP_DIR` 配置（默认 `data/backups/`）。
+- **全站接口限流**：新增全局令牌桶（600 次/分钟，突发 240；登录用户按账号、匿名按 IP；静态资源、媒体流与 `/healthz` 豁免），并为投稿、播放记录、评论删除与点赞、弹幕删除、签到、举报、历史保存、通知已读、播放列表写操作、后台写操作等补充独立限额，超限返回 `429` 与 `Retry-After`。
+- **搜索与 SEO**：检索优先使用 SQLite FTS5 全文索引（不可用时自动回退 LIKE 子串匹配），返回分页结果；新增 `/robots.txt` 指向站点地图。
+- **弹幕实时推送**：视频弹幕除原有的轮询接口外，新增 `GET /api/videos/:filename/events` SSE 推送，新增弹幕与删除（含管理员审核删除）实时同步；前端在支持 EventSource 时使用 SSE，否则自动回退 15 秒轮询。
+- **CI**：新增 GitHub Actions 工作流 `.github/workflows/ci.yml`，自动执行 `go vet ./...`、`go build ./...`、`go test ./...` 与前端 `node --check`。
 - **观看历史**：播放页自动记录播放进度，`/history` 页面可继续观看并显示进度条。
 - **播放列表**：可创建、公开或私密、删除播放列表，并在播放页将视频加入列表。
 - **相关视频**：播放页侧栏按分类/热度推荐相关视频。
 - **评论回复**：支持回复评论、展示回复串，并在回复或投币时通过消息中心通知用户。
 - **消息中心**：`/notifications` 展示通知，支持单条或全部标为已读，并通过 SSE 实时更新未读徽章。
 - **举报与审核**：视频/评论/弹幕举报，后台新增“内容审核”标签页处理举报、管理弹幕并配置敏感词与上传媒体限制。
-- 新增自动生成的视频封面探测（ffprobe），补充对应测试。
+- **视频元数据探测**：上传时通过 `ffprobe` 读取视频时长与分辨率，并按后台审核配置校验上限（未安装 `ffprobe` 时跳过探测并记录日志）；补充对应测试。
 
 ### Changed
 
 - 新增前端功能模块 `static/js/features.js`，并在新样式中适配移动端。
+- 弹幕前端在支持 EventSource 时改为 SSE 实时同步，保留轮询回退。
 
 ## [3.2.2] - 2027-01-02
 

@@ -194,12 +194,16 @@ func (a *App) handleAdminDeleteDanmaku(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, "弹幕编号无效")
 		return
 	}
+	videoKey, hadVideo := a.store.DanmakuVideoKey(id)
 	if err := a.store.DeleteDanmakuByID(id, admin); err != nil {
 		apiStoreError(c, err, "")
 		return
 	}
 	if a.events != nil {
 		a.events.publish("danmaku-admin", "danmaku_delete", gin.H{"id": id})
+		if hadVideo {
+			a.events.publish(videoTopic(videoKey), "danmaku_delete", gin.H{"id": id})
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"deleted": true})
 }
