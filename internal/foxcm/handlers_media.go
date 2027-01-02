@@ -103,6 +103,7 @@ func (a *App) handlePlay(c *gin.Context) {
 	}
 	user, logged := a.currentUser(c)
 	comments := a.store.CommentsForVideo(filename)
+	danmaku, _ := a.store.DanmakuForVideo(filename, 0)
 	playURL := video.MediaURL()
 	fallbackURL := video.MediaURL()
 	if video.VideoStorageType == "webdav" {
@@ -130,6 +131,7 @@ func (a *App) handlePlay(c *gin.Context) {
 		"CoinCount":         video.CoinCount,
 		"CanManage":         logged && canManageVideo(user, video),
 		"Comments":          comments,
+		"DanmakuCount":      len(danmaku),
 		"LoggedIn":          logged,
 		"UploaderURL":       uploaderURL,
 		"UploaderAvatarURL": uploaderAvatarURL,

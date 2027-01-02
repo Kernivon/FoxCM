@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	MaxDanmakuLength = 80
+	MaxDanmakuLength    = 80
 	DefaultDanmakuColor = "#ffffff"
 	DefaultDanmakuMode  = "scroll"
 )
