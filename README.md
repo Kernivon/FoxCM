@@ -145,7 +145,7 @@ go run ./cmd/foxcm -version
 
 ## 版本与发行包
 
-当前版本为 **3.2.1**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。
+当前版本为 **3.2.1**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。各版本的详细变更记录见 [`CHANGELOG.md`](./CHANGELOG.md)。
 
 生成包含配置文件和运行资源的发行包：
 
