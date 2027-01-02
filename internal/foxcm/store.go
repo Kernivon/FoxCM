@@ -1003,6 +1003,21 @@ func (s *Store) DeleteVideo(filename string) (Video, error) {
 	if err := s.saveDanmakuLocked(); err != nil {
 		return v, err
 	}
+	// Newer feature tables reference the video by its public id or filename.
+	for _, query := range []string{
+		`DELETE FROM watch_history WHERE video_id = ?`,
+		`DELETE FROM playlist_videos WHERE video_id = ?`,
+		`DELETE FROM reports WHERE video_id = ?`,
+	} {
+		if _, err := s.db.Exec(query, v.VideoFilename); err != nil {
+			log.Printf("清理视频关联数据失败: %v", err)
+		}
+		if v.PublicID() != v.VideoFilename {
+			if _, err := s.db.Exec(query, v.PublicID()); err != nil {
+				log.Printf("清理视频关联数据失败: %v", err)
+			}
+		}
+	}
 	return v, nil
 }
 
@@ -1086,6 +1101,63 @@ func (s *Store) SearchVideos(query, category string) []Video {
 	defer s.mu.RUnlock()
 	q := strings.ToLower(strings.TrimSpace(query))
 	category = strings.TrimSpace(category)
+	if q != "" {
+		if out, ok := s.searchVideosFTSLocked(q, category); ok {
+			return out
+		}
+	}
+	return s.searchVideosLikeLocked(q, category)
+}
+
+// searchVideosFTSLocked uses the SQLite FTS5 index. The boolean result is
+// false when FTS5 is unavailable or the query cannot be handled, so the caller
+// can fall back to the LIKE scan.
+func (s *Store) searchVideosFTSLocked(q, category string) ([]Video, bool) {
+	match := ftsQueryString(q)
+	if match == "" || s.db == nil {
+		return nil, false
+	}
+	rows, err := s.db.Query(`SELECT video_filename FROM videos_fts WHERE videos_fts MATCH ? ORDER BY rank LIMIT 500`, match)
+	if err != nil {
+		log.Printf("FTS5 搜索失败，回退 LIKE: %v", err)
+		return nil, false
+	}
+	var order []string
+	for rows.Next() {
+		var filename string
+		if err := rows.Scan(&filename); err != nil {
+			rows.Close()
+			log.Printf("读取 FTS5 搜索结果失败，回退 LIKE: %v", err)
+			return nil, false
+		}
+		order = append(order, filename)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		log.Printf("读取 FTS5 搜索结果失败，回退 LIKE: %v", err)
+		return nil, false
+	}
+	rows.Close()
+	byName := make(map[string]int, len(s.videos))
+	for i, v := range s.videos {
+		byName[v.VideoFilename] = i
+	}
+	out := make([]Video, 0, len(order))
+	for _, filename := range order {
+		i, ok := byName[filename]
+		if !ok {
+			continue
+		}
+		v := s.videos[i]
+		if category != "" && v.Category != category {
+			continue
+		}
+		out = append(out, v.Copy())
+	}
+	return out, true
+}
+
+func (s *Store) searchVideosLikeLocked(q, category string) []Video {
 	out := []Video{}
 	for _, v := range s.videos {
 		if q != "" {
@@ -1206,6 +1278,12 @@ func (s *Store) CommentsForVideoByUser(filename string, userID string) []Comment
 }
 
 func (s *Store) AddComment(filename string, user User, text string) (Comment, error) {
+	return s.AddReplyComment(filename, user, text, 0)
+}
+
+// AddReplyComment appends a comment. When parentID is non-zero the new
+// comment is a reply to that top-level comment and records the replied user.
+func (s *Store) AddReplyComment(filename string, user User, text string, parentID int) (Comment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	idx := s.videoIndexLocked(filename)
@@ -1213,6 +1291,20 @@ func (s *Store) AddComment(filename string, user User, text string) (Comment, er
 		return Comment{}, errNotFound
 	}
 	filename = s.videos[idx].VideoFilename
+	replyTo := ""
+	if parentID > 0 {
+		found := false
+		for _, existing := range s.comments[filename] {
+			if existing.ID == parentID {
+				found = true
+				replyTo = existing.Username
+				break
+			}
+		}
+		if !found {
+			return Comment{}, errors.New("回复的评论不存在或已被删除")
+		}
+	}
 	nextID := 0
 	for _, c := range s.comments[filename] {
 		if c.ID > nextID {
@@ -1227,6 +1319,8 @@ func (s *Store) AddComment(filename string, user User, text string) (Comment, er
 		Text:      text,
 		CreatedAt: nowString(),
 		LikedBy:   []string{},
+		ParentID:  parentID,
+		ReplyTo:   replyTo,
 	}
 	s.comments[filename] = append(s.comments[filename], c)
 	s.videos[idx].CommentCount = len(s.comments[filename])
@@ -1249,17 +1343,29 @@ func (s *Store) DeleteComment(filename string, commentID int) (bool, error) {
 	}
 	filename = s.videos[videoIdx].VideoFilename
 	list := s.comments[filename]
-	idx := -1
+	exists := false
 	for i := range list {
 		if list[i].ID == commentID {
-			idx = i
+			exists = true
 			break
 		}
 	}
-	if idx < 0 {
+	if !exists {
 		return false, errNotFound
 	}
-	s.comments[filename] = append(list[:idx], list[idx+1:]...)
+	// Removing a comment also removes its direct replies.
+	kept := make([]Comment, 0, len(list))
+	for _, c := range list {
+		if c.ID == commentID || c.ParentID == commentID {
+			continue
+		}
+		kept = append(kept, c)
+	}
+	s.comments[filename] = kept
+	if s.db != nil {
+		_, _ = s.db.Exec(`DELETE FROM reports WHERE target_type = 'comment' AND video_id = ? AND target_id = ?`,
+			filename, fmt.Sprintf("%d", commentID))
+	}
 	if len(s.comments[filename]) == 0 {
 		delete(s.comments, filename)
 	}

@@ -46,6 +46,9 @@ type pendingUpload struct {
 	VideoExt      string
 	VideoPath     string
 	VideoSize     int64
+	DurationSec   float64
+	Width         int
+	Height        int
 }
 
 type uploadHTTPError struct {
@@ -311,6 +314,9 @@ func (a *App) finalizeUpload(ctx context.Context, p *pendingUpload) (Video, erro
 	if p.VideoPath == "" || p.VideoFilename == "" {
 		return Video{}, newUploadError(http.StatusBadRequest, "上传文件尚未准备完成")
 	}
+	if err := a.inspectUploadMedia(ctx, p); err != nil {
+		return Video{}, err
+	}
 	if p.CoverPath == "" {
 		if err := a.generateUploadCover(ctx, p); err != nil {
 			return Video{}, err
@@ -347,6 +353,9 @@ func (a *App) finalizeUpload(ctx context.Context, p *pendingUpload) (Video, erro
 		VideoStorageType: storageType,
 		CoverStorageType: storageType,
 		VideoSize:        p.VideoSize,
+		DurationSec:      p.DurationSec,
+		Width:            p.Width,
+		Height:           p.Height,
 		CoverSize:        p.CoverSize,
 		CreatedAt:        now,
 		UpdatedAt:        now,
