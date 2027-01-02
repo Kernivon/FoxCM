@@ -50,13 +50,6 @@ func (s *Store) loadCoinTransactionsLocked() error {
 	return nil
 }
 
-func (s *Store) saveCoinTransactionsLocked() error {
-	if s.coinTx == nil {
-		s.coinTx = []CoinTransaction{}
-	}
-	return writeJSONAtomic(filepath.Join(s.dataDir, "coin_transactions.json"), s.coinTx)
-}
-
 func (s *Store) userIndexLocked(id string) int {
 	id = strings.TrimSpace(id)
 	for i := range s.users {

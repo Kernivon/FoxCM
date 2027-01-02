@@ -64,6 +64,7 @@ func NewApp(cfg AppConfig) (*App, error) {
 	}
 	renderer, err := newViewRenderer(cfg.TemplateDir)
 	if err != nil {
+		_ = store.Close()
 		return nil, err
 	}
 	app := &App{
@@ -80,6 +81,15 @@ func NewApp(cfg AppConfig) (*App, error) {
 	}
 	app.pruneUploadSessions()
 	return app, nil
+}
+
+// Close releases resources owned by the application, including the SQLite
+// connection. It is safe to call multiple times.
+func (a *App) Close() error {
+	if a == nil || a.store == nil {
+		return nil
+	}
+	return a.store.Close()
 }
 
 // Router 构建包含安全中间件、页面与 API 的 HTTP 路由。

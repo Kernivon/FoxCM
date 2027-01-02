@@ -33,6 +33,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("FoxCM 启动失败: %v", err)
 	}
+	defer func() { _ = app.Close() }()
 	server := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           app.Router(),

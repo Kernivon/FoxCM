@@ -1,6 +1,7 @@
 package foxcm
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,9 +46,11 @@ type Store struct {
 	mu            sync.RWMutex
 	dataDir       string
 	cdifitBaseURL string
+	db            *sql.DB
 	users         []User
 	videos        []Video
 	comments      map[string][]Comment
+	danmaku       map[string][]Danmaku
 	config        SystemConfig
 	coinTx        []CoinTransaction
 }
@@ -56,6 +59,7 @@ func NewStore(dataDir string) *Store {
 	s := &Store{
 		dataDir:  dataDir,
 		comments: map[string][]Comment{},
+		danmaku:  map[string][]Danmaku{},
 		config:   SystemConfig{Title: "FoxCM"},
 	}
 	s.config.WebDAV.Root = DefaultWebDAVRoot
@@ -88,17 +92,27 @@ func (s *Store) withResolvedAvatar(u User) User {
 func (s *Store) Load() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	legacyUsers, usersChanged, err := s.loadUsersLocked()
+	if err := s.ensureDatabaseLocked(); err != nil {
+		return err
+	}
+	initialized, err := s.databaseInitializedLocked()
 	if err != nil {
 		return err
 	}
-	videosChanged, err := s.loadVideosLocked(legacyUsers)
+	if initialized {
+		return s.loadFromDatabaseLocked()
+	}
+	// One-time migration: import the legacy JSON files, normalise identities
+	// through the existing loaders, then commit the complete snapshot into
+	// SQLite. The JSON files are left untouched as a recovery backup.
+	legacyUsers, _, err := s.loadUsersLocked()
 	if err != nil {
 		return err
 	}
-	commentsChanged, err := s.loadCommentsLocked(legacyUsers)
-	if err != nil {
+	if _, err := s.loadVideosLocked(legacyUsers); err != nil {
+		return err
+	}
+	if _, err := s.loadCommentsLocked(legacyUsers); err != nil {
 		return err
 	}
 	if err := s.loadConfigLocked(); err != nil {
@@ -107,24 +121,31 @@ func (s *Store) Load() error {
 	if err := s.loadCoinTransactionsLocked(); err != nil {
 		return err
 	}
-	// Persist migrated references before committing the profile format where
-	// numeric legacy IDs are no longer available for resolving those references.
-	if videosChanged {
-		if err := s.saveVideosLocked(); err != nil {
-			return err
-		}
+	// Danmaku began with SQLite; an optional legacy JSON snapshot is accepted
+	// for forward compatibility with early preview builds.
+	if _, err := readJSONFile(filepath.Join(s.dataDir, "danmaku.json"), &s.danmaku); err != nil {
+		return err
 	}
-	if commentsChanged {
-		if err := s.saveCommentsLocked(); err != nil {
-			return err
-		}
+	if s.danmaku == nil {
+		s.danmaku = map[string][]Danmaku{}
 	}
-	if usersChanged {
-		if err := s.saveUsersLocked(); err != nil {
-			return err
-		}
+	if err := s.saveAllLocked(); err != nil {
+		return err
 	}
+	log.Printf("已将旧 JSON 数据迁移到 SQLite 数据库：%s（原 JSON 文件保留为备份）", filepath.Join(s.dataDir, sqliteDatabaseFile))
 	return nil
+}
+
+// Close releases the SQLite connection. It is safe to call more than once.
+func (s *Store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil {
+		return nil
+	}
+	err := s.db.Close()
+	s.db = nil
+	return err
 }
 
 func readJSONFile(path string, target any) (bool, error) {
@@ -341,58 +362,6 @@ func (s *Store) loadConfigLocked() error {
 	return nil
 }
 
-func writeJSONAtomic(path string, value any) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".foxcm-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0600); err != nil {
-		// Chmod is not supported on every platform; the file still gets the
-		// default mode there.
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
-}
-
-func (s *Store) saveUsersLocked() error {
-	return writeJSONAtomic(filepath.Join(s.dataDir, "users.json"), s.users)
-}
-
-func (s *Store) saveVideosLocked() error {
-	if s.videos == nil {
-		s.videos = []Video{}
-	}
-	return writeJSONAtomic(filepath.Join(s.dataDir, "videos.json"), s.videos)
-}
-
-func (s *Store) saveCommentsLocked() error {
-	return writeJSONAtomic(filepath.Join(s.dataDir, "comments.json"), s.comments)
-}
-
-func (s *Store) saveConfigLocked() error {
-	return writeJSONAtomic(filepath.Join(s.dataDir, "system.json"), s.config)
-}
-
 // ---- Users ----
 
 func (s *Store) Users() []User {
@@ -550,6 +519,12 @@ func (s *Store) UpsertCdifitUser(info CdifitUser, adminEmails map[string]bool) (
 		if err := s.saveCommentsLocked(); err != nil {
 			return user, err
 		}
+		if err := s.saveDanmakuLocked(); err != nil {
+			return user, err
+		}
+		if err := s.saveCoinTransactionsLocked(); err != nil {
+			return user, err
+		}
 	}
 	if err := s.saveUsersLocked(); err != nil {
 		return user, err
@@ -589,6 +564,24 @@ func (s *Store) reassignUserIDLocked(oldID, newID string) {
 			}
 		}
 		s.comments[filename] = list
+	}
+	for i := range s.videos {
+		if tippedBy, changed := reassignUserReferences(s.videos[i].TippedBy, oldID, newID); changed {
+			s.videos[i].TippedBy = tippedBy
+		}
+	}
+	for filename, list := range s.danmaku {
+		for i := range list {
+			if list[i].UserID == oldID {
+				list[i].UserID = newID
+			}
+		}
+		s.danmaku[filename] = list
+	}
+	for i := range s.coinTx {
+		if s.coinTx[i].UserID == oldID {
+			s.coinTx[i].UserID = newID
+		}
 	}
 }
 
@@ -703,9 +696,23 @@ func (s *Store) DeleteUser(id string, deleteContent bool, actorID string) (Delet
 		if v.UserID == id {
 			result.DeletedVideos = append(result.DeletedVideos, v)
 			delete(s.comments, v.VideoFilename)
+			delete(s.danmaku, v.VideoFilename)
 			continue
 		}
 		keptVideos = append(keptVideos, v)
+	}
+	for filename, list := range s.danmaku {
+		filtered := make([]Danmaku, 0, len(list))
+		for _, item := range list {
+			if item.UserID != id {
+				filtered = append(filtered, item)
+			}
+		}
+		if len(filtered) == 0 {
+			delete(s.danmaku, filename)
+		} else {
+			s.danmaku[filename] = filtered
+		}
 	}
 	s.videos = keptVideos
 
@@ -745,6 +752,9 @@ func (s *Store) DeleteUser(id string, deleteContent bool, actorID string) (Delet
 		return result, err
 	}
 	if err := s.saveCommentsLocked(); err != nil {
+		return result, err
+	}
+	if err := s.saveDanmakuLocked(); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -983,10 +993,14 @@ func (s *Store) DeleteVideo(filename string) (Video, error) {
 	v := s.videos[idx].Copy()
 	s.videos = append(s.videos[:idx], s.videos[idx+1:]...)
 	delete(s.comments, v.VideoFilename)
+	delete(s.danmaku, v.VideoFilename)
 	if err := s.saveVideosLocked(); err != nil {
 		return v, err
 	}
 	if err := s.saveCommentsLocked(); err != nil {
+		return v, err
+	}
+	if err := s.saveDanmakuLocked(); err != nil {
 		return v, err
 	}
 	return v, nil
@@ -1337,6 +1351,9 @@ func (s *Store) Stats() Stats {
 	st := Stats{TotalUsers: len(s.users), TotalVideos: len(s.videos)}
 	for _, list := range s.comments {
 		st.TotalComments += len(list)
+	}
+	for _, list := range s.danmaku {
+		st.TotalDanmaku += len(list)
 	}
 	today := time.Now().Format("2006-01-02")
 	for _, v := range s.videos {

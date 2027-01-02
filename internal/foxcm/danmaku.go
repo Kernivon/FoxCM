@@ -1,0 +1,166 @@
+package foxcm
+
+import (
+	"errors"
+	"math"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+const (
+	MaxDanmakuLength = 80
+	DefaultDanmakuColor = "#ffffff"
+	DefaultDanmakuMode  = "scroll"
+)
+
+var (
+	errInvalidDanmakuContent = errors.New("弹幕不能为空且不能超过 80 个字符")
+	errInvalidDanmakuColor   = errors.New("不支持的弹幕颜色")
+	errInvalidDanmakuMode    = errors.New("不支持的弹幕显示方式")
+)
+
+var allowedDanmakuColors = map[string]bool{
+	"#ffffff": true,
+	"#ffd166": true,
+	"#ff7a85": true,
+	"#4ecdc4": true,
+	"#a78bfa": true,
+	"#7dd3fc": true,
+}
+
+func normalizeDanmakuColor(color string) (string, bool) {
+	color = strings.ToLower(strings.TrimSpace(color))
+	if color == "" {
+		return DefaultDanmakuColor, true
+	}
+	return color, allowedDanmakuColors[color]
+}
+
+func normalizeDanmakuMode(mode string) (string, bool) {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode == "" {
+		return DefaultDanmakuMode, true
+	}
+	if mode != "scroll" && mode != "top" {
+		return mode, false
+	}
+	return mode, true
+}
+
+// DanmakuForVideo returns the canonical video's timeline comments sorted by
+// video time. afterID enables lightweight polling for newly sent comments.
+func (s *Store) DanmakuForVideo(filename string, afterID int64) ([]Danmaku, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	idx := s.videoIndexLocked(filename)
+	if idx < 0 {
+		return nil, errNotFound
+	}
+	list := s.danmaku[s.videos[idx].VideoFilename]
+	out := make([]Danmaku, 0, len(list))
+	for _, item := range list {
+		if afterID <= 0 || item.ID > afterID {
+			out = append(out, item)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].TimeSec == out[j].TimeSec {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].TimeSec < out[j].TimeSec
+	})
+	return out, nil
+}
+
+func (s *Store) AddDanmaku(filename string, user User, content, color, mode string, timeSec float64) (Danmaku, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.videoIndexLocked(filename)
+	if idx < 0 {
+		return Danmaku{}, errNotFound
+	}
+	content = strings.TrimSpace(content)
+	if content == "" || utf8.RuneCountInString(content) > MaxDanmakuLength {
+		return Danmaku{}, errInvalidDanmakuContent
+	}
+	color, ok := normalizeDanmakuColor(color)
+	if !ok {
+		return Danmaku{}, errInvalidDanmakuColor
+	}
+	mode, ok = normalizeDanmakuMode(mode)
+	if !ok {
+		return Danmaku{}, errInvalidDanmakuMode
+	}
+	if math.IsNaN(timeSec) || math.IsInf(timeSec, 0) || timeSec < 0 {
+		timeSec = 0
+	}
+	if timeSec > 86400 {
+		timeSec = 86400
+	}
+	videoFilename := s.videos[idx].VideoFilename
+	maxID := int64(0)
+	for _, items := range s.danmaku {
+		for _, item := range items {
+			if item.ID > maxID {
+				maxID = item.ID
+			}
+		}
+	}
+	item := Danmaku{
+		ID:        maxID + 1,
+		VideoID:   videoFilename,
+		UserID:    user.ID,
+		Username:  user.Username,
+		Content:   content,
+		Color:     color,
+		Mode:      mode,
+		TimeSec:   timeSec,
+		CreatedAt: nowString(),
+	}
+	s.danmaku[videoFilename] = append(s.danmaku[videoFilename], item)
+	if err := s.saveDanmakuLocked(); err != nil {
+		// Keep memory consistent with the database when persistence fails.
+		list := s.danmaku[videoFilename]
+		s.danmaku[videoFilename] = list[:len(list)-1]
+		return Danmaku{}, err
+	}
+	return item, nil
+}
+
+func (s *Store) DeleteDanmaku(filename string, id int64, actor User) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.videoIndexLocked(filename)
+	if idx < 0 {
+		return errNotFound
+	}
+	video := s.videos[idx]
+	videoFilename := video.VideoFilename
+	list := s.danmaku[videoFilename]
+	found := -1
+	for i := range list {
+		if list[i].ID == id {
+			found = i
+			break
+		}
+	}
+	if found < 0 {
+		return errNotFound
+	}
+	item := list[found]
+	if item.UserID != actor.ID && video.UserID != actor.ID && !actor.IsAdmin {
+		return errors.New("只能删除自己的弹幕")
+	}
+	updated := append(list[:found], list[found+1:]...)
+	if len(updated) == 0 {
+		delete(s.danmaku, videoFilename)
+	} else {
+		s.danmaku[videoFilename] = updated
+	}
+	if err := s.saveDanmakuLocked(); err != nil {
+		s.danmaku[videoFilename] = list
+		return err
+	}
+	return nil
+}

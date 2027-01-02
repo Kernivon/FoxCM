@@ -468,10 +468,26 @@ type AdminVideoRow struct {
 	CommentTotal int `json:"comment_total"`
 }
 
+// Danmaku is a viewer-submitted scrolling comment attached to a moment in a
+// video. VideoID is the immutable media filename, so renaming a display title
+// never detaches its timeline comments.
+type Danmaku struct {
+	ID        int64   `json:"id"`
+	VideoID   string  `json:"video_id"`
+	UserID    string  `json:"user_id"`
+	Username  string  `json:"username"`
+	Content   string  `json:"content"`
+	Color     string  `json:"color"`
+	Mode      string  `json:"mode"`
+	TimeSec   float64 `json:"time_sec"`
+	CreatedAt string  `json:"created_at"`
+}
+
 type Stats struct {
 	TotalUsers          int   `json:"total_users"`
 	TotalVideos         int   `json:"total_videos"`
 	TotalComments       int   `json:"total_comments"`
+	TotalDanmaku        int   `json:"total_danmaku"`
 	TodayUploads        int   `json:"today_uploads"`
 	TotalPlays          int   `json:"total_plays"`
 	TotalLikes          int   `json:"total_likes"`
