@@ -2021,6 +2021,17 @@ dialog.playlist-modal h3, dialog.report-modal h3 { margin: 0; font-size: 1rem; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .modal-actions .btn { flex: 0 0 auto; }
 
+/* ---- Feature pages & moderation ----------------------------------------- */
+.heading-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.panel-heading-sub { margin-top: 22px; }
+.moderation-filter { flex: 0 0 auto; min-width: 130px; }
+.moderation-filter .form-control { min-width: 120px; }
+.cell-ellipsis { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+.form-row-inline { align-items: center; }
+.checkbox-label { display: inline-flex; align-items: center; gap: 7px; color: var(--text-2); font-size: 0.85rem; cursor: pointer; }
+.checkbox-label input { width: 15px; height: 15px; margin: 0; accent-color: var(--brand); }
+
 @media (max-width: 640px) {
   .history-thumb { flex-basis: 96px; width: 96px; }
   .history-row { flex-wrap: wrap; }
