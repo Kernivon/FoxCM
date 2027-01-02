@@ -165,3 +165,68 @@ func (s *Store) DeleteDanmaku(filename string, id int64, actor User) error {
 	}
 	return nil
 }
+
+// DeleteDanmakuByID removes a danmaku by its global id (admin moderation does
+// not need to know which video it belongs to).
+func (s *Store) DeleteDanmakuByID(id int64, actor User) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for filename, list := range s.danmaku {
+		for i := range list {
+			if list[i].ID != id {
+				continue
+			}
+			if !actor.IsAdmin {
+				return errDanmakuForbidden
+			}
+			updated := append(list[:i], list[i+1:]...)
+			if len(updated) == 0 {
+				delete(s.danmaku, filename)
+			} else {
+				s.danmaku[filename] = updated
+			}
+			if err := s.saveDanmakuLocked(); err != nil {
+				s.danmaku[filename] = list
+				return err
+			}
+			if s.db != nil {
+				_, _ = s.db.Exec(`DELETE FROM reports WHERE target_type = 'danmaku' AND target_id = ?`, formatInt64(id))
+			}
+			return nil
+		}
+	}
+	return errNotFound
+}
+
+// AdminDanmakuPage returns danmaku for moderation, optionally filtered by a
+// case-insensitive substring of the content, username or video id.
+func (s *Store) AdminDanmakuPage(query string, page, pageSize int) ([]Danmaku, int) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	q := strings.ToLower(strings.TrimSpace(query))
+	out := []Danmaku{}
+	for filename, list := range s.danmaku {
+		for _, item := range list {
+			if q != "" {
+				hay := strings.ToLower(item.Content + " " + item.Username + " " + filename + " " + item.VideoID)
+				if !strings.Contains(hay, q) {
+					continue
+				}
+			}
+			if item.VideoID == "" {
+				item.VideoID = filename
+			}
+			out = append(out, item)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].CreatedAt != out[j].CreatedAt {
+			return out[i].CreatedAt > out[j].CreatedAt
+		}
+		return out[i].ID > out[j].ID
+	})
+	page, pageSize = normalizePage(page, pageSize)
+	total := len(out)
+	start, end := pageBounds(total, page, pageSize)
+	return out[start:end], total
+}

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -19,7 +20,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -32,8 +32,9 @@ type Flash struct {
 	Text string `json:"text"`
 }
 
-// Session is kept in process memory only. Cdifit tokens never touch disk or
-// templates; the browser only receives an opaque signed session identifier.
+// Session is persisted in SQLite so sign-ins survive restarts and multiple
+// workers can share state. Cdifit tokens never reach templates; the browser
+// only receives an opaque signed session identifier.
 type Session struct {
 	ID            string
 	UserID        string
@@ -56,13 +57,12 @@ func (s Session) copy() Session {
 }
 
 type sessionStore struct {
-	mu    sync.Mutex
-	items map[string]*Session
-	ttl   time.Duration
+	db  *sql.DB
+	ttl time.Duration
 }
 
-func newSessionStore(ttl time.Duration) *sessionStore {
-	return &sessionStore{items: map[string]*Session{}, ttl: ttl}
+func newSessionStore(db *sql.DB, ttl time.Duration) *sessionStore {
+	return &sessionStore{db: db, ttl: ttl}
 }
 
 func randomToken(bytes int) (string, error) {
@@ -91,14 +91,25 @@ func (s *sessionStore) Create(userID string, accessToken, refreshToken string) (
 		RefreshToken: refreshToken,
 		ExpiresAt:    now.Add(s.ttl),
 	}
-	s.mu.Lock()
-	for key, existing := range s.items {
-		if now.After(existing.ExpiresAt) {
-			delete(s.items, key)
-		}
+	if s.db == nil {
+		return sess.copy(), nil
 	}
-	s.items[id] = sess
-	s.mu.Unlock()
+	nowUnix := now.Unix()
+	if _, err := s.db.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, nowUnix); err != nil {
+		return Session{}, err
+	}
+	if _, err := s.db.Exec(`DELETE FROM session_flashes WHERE session_id NOT IN (SELECT id FROM sessions)`); err != nil {
+		return Session{}, err
+	}
+	_, err = s.db.Exec(`INSERT INTO sessions(
+		id, user_id, csrf_token, access_token, refresh_token, pending_2fa,
+		oauth_state, oauth_verifier, oauth_next, oauth_expires, expires_at, created_at
+	) VALUES(?, ?, ?, ?, ?, '', '', '', '', 0, ?, ?)`,
+		sess.ID, sess.UserID, sess.CSRFToken, sess.AccessToken, sess.RefreshToken,
+		sess.ExpiresAt.Unix(), nowUnix)
+	if err != nil {
+		return Session{}, err
+	}
 	return sess.copy(), nil
 }
 
@@ -106,15 +117,42 @@ func (s *sessionStore) Get(id string) (Session, bool) {
 	if id == "" {
 		return Session{}, false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, ok := s.items[id]
-	if !ok {
+	if s.db == nil {
 		return Session{}, false
 	}
-	if time.Now().After(sess.ExpiresAt) {
-		delete(s.items, id)
+	var (
+		sess                         Session
+		oauthExpires, expiresAt      int64
+	)
+	err := s.db.QueryRow(`SELECT id, user_id, csrf_token, access_token, refresh_token,
+		pending_2fa, oauth_state, oauth_verifier, oauth_next, oauth_expires, expires_at
+		FROM sessions WHERE id = ?`, id).Scan(&sess.ID, &sess.UserID, &sess.CSRFToken,
+		&sess.AccessToken, &sess.RefreshToken, &sess.Pending2FA, &sess.OAuthState,
+		&sess.OAuthVerifier, &sess.OAuthNext, &oauthExpires, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, false
+	}
+	if err != nil {
+		log.Printf("读取会话失败: %v", err)
+		return Session{}, false
+	}
+	sess.ExpiresAt = time.Unix(expiresAt, 0)
+	if oauthExpires > 0 {
+		sess.OAuthExpires = time.Unix(oauthExpires, 0)
+	}
+	if time.Now().After(sess.ExpiresAt) {
+		s.Destroy(id)
+		return Session{}, false
+	}
+	rows, err := s.db.Query(`SELECT kind, text FROM session_flashes WHERE session_id = ? ORDER BY id LIMIT 8`, id)
+	if err == nil {
+		for rows.Next() {
+			var flash Flash
+			if rows.Scan(&flash.Kind, &flash.Text) == nil {
+				sess.Flashes = append(sess.Flashes, flash)
+			}
+		}
+		rows.Close()
 	}
 	return sess.copy(), true
 }
@@ -123,40 +161,75 @@ func (s *sessionStore) Destroy(id string) {
 	if id == "" {
 		return
 	}
-	s.mu.Lock()
-	delete(s.items, id)
-	s.mu.Unlock()
+	if s.db == nil {
+		return
+	}
+	if _, err := s.db.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
+		log.Printf("删除会话失败: %v", err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM session_flashes WHERE session_id = ?`, id); err != nil {
+		log.Printf("删除会话消息失败: %v", err)
+	}
 }
 
 func (s *sessionStore) Update(id string, fn func(*Session)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, ok := s.items[id]
-	if !ok || time.Now().After(sess.ExpiresAt) {
+	sess, ok := s.Get(id)
+	if !ok {
 		return
 	}
-	fn(sess)
+	fn(&sess)
+	if s.db == nil {
+		return
+	}
+	oauthExpires := int64(0)
+	if !sess.OAuthExpires.IsZero() {
+		oauthExpires = sess.OAuthExpires.Unix()
+	}
+	if _, err := s.db.Exec(`UPDATE sessions SET user_id=?, csrf_token=?, access_token=?,
+		refresh_token=?, pending_2fa=?, oauth_state=?, oauth_verifier=?, oauth_next=?,
+		oauth_expires=?, expires_at=? WHERE id=?`,
+		sess.UserID, sess.CSRFToken, sess.AccessToken, sess.RefreshToken, sess.Pending2FA,
+		sess.OAuthState, sess.OAuthVerifier, sess.OAuthNext, oauthExpires, sess.ExpiresAt.Unix(), id); err != nil {
+		log.Printf("更新会话失败: %v", err)
+	}
 }
 
 func (s *sessionStore) AddFlash(id, kind, text string) {
-	s.Update(id, func(sess *Session) {
-		sess.Flashes = append(sess.Flashes, Flash{Kind: kind, Text: text})
-		// Bound memory per session.
-		if len(sess.Flashes) > 8 {
-			sess.Flashes = sess.Flashes[len(sess.Flashes)-8:]
-		}
-	})
+	if s.db == nil {
+		return
+	}
+	now := time.Now().Unix()
+	if _, err := s.db.Exec(`INSERT INTO session_flashes(session_id, kind, text, created_at) VALUES(?, ?, ?, ?)`,
+		id, kind, text, now); err != nil {
+		log.Printf("写入会话消息失败: %v", err)
+		return
+	}
+	if _, err := s.db.Exec(`DELETE FROM session_flashes WHERE session_id = ? AND id NOT IN (
+		SELECT id FROM session_flashes WHERE session_id = ? ORDER BY id DESC LIMIT 8
+	)`, id, id); err != nil {
+		log.Printf("清理会话消息失败: %v", err)
+	}
 }
 
 func (s *sessionStore) PopFlashes(id string) []Flash {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, ok := s.items[id]
-	if !ok {
+	if s.db == nil {
 		return nil
 	}
-	out := append([]Flash(nil), sess.Flashes...)
-	sess.Flashes = nil
+	rows, err := s.db.Query(`SELECT kind, text FROM session_flashes WHERE session_id = ? ORDER BY id LIMIT 8`, id)
+	if err != nil {
+		return nil
+	}
+	var out []Flash
+	for rows.Next() {
+		var flash Flash
+		if rows.Scan(&flash.Kind, &flash.Text) == nil {
+			out = append(out, flash)
+		}
+	}
+	rows.Close()
+	if _, err := s.db.Exec(`DELETE FROM session_flashes WHERE session_id = ?`, id); err != nil {
+		log.Printf("清理会话消息失败: %v", err)
+	}
 	return out
 }
 
@@ -193,45 +266,48 @@ func newCSRFToken() string {
 // ---- Login rate limiting ----
 
 type loginLimiter struct {
-	mu       sync.Mutex
-	attempts map[string][]time.Time
-	window   time.Duration
-	max      int
+	db     *sql.DB
+	window time.Duration
+	max    int
 }
 
-func newLoginLimiter(max int, window time.Duration) *loginLimiter {
-	return &loginLimiter{attempts: map[string][]time.Time{}, window: window, max: max}
+func newLoginLimiter(db *sql.DB, max int, window time.Duration) *loginLimiter {
+	return &loginLimiter{db: db, window: window, max: max}
 }
 
 func (l *loginLimiter) allowed(key string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	list := l.attempts[key]
-	kept := list[:0]
-	for _, t := range list {
-		if now.Sub(t) < l.window {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) == 0 {
-		delete(l.attempts, key)
+	if l.db == nil {
 		return true
 	}
-	l.attempts[key] = kept
-	return len(kept) < l.max
+	cutoff := time.Now().Add(-l.window).Unix()
+	if _, err := l.db.Exec(`DELETE FROM login_attempts WHERE attempted_at <= ?`, cutoff); err != nil {
+		log.Printf("清理登录限流记录失败: %v", err)
+		return true
+	}
+	var count int
+	if err := l.db.QueryRow(`SELECT COUNT(*) FROM login_attempts WHERE key = ? AND attempted_at > ?`, key, cutoff).Scan(&count); err != nil {
+		log.Printf("读取登录限流记录失败: %v", err)
+		return true
+	}
+	return count < l.max
 }
 
 func (l *loginLimiter) fail(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.attempts[key] = append(l.attempts[key], time.Now())
+	if l.db == nil {
+		return
+	}
+	if _, err := l.db.Exec(`INSERT INTO login_attempts(key, attempted_at) VALUES(?, ?)`, key, time.Now().Unix()); err != nil {
+		log.Printf("写入登录限流记录失败: %v", err)
+	}
 }
 
 func (l *loginLimiter) reset(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.attempts, key)
+	if l.db == nil {
+		return
+	}
+	if _, err := l.db.Exec(`DELETE FROM login_attempts WHERE key = ?`, key); err != nil {
+		log.Printf("清除登录限流记录失败: %v", err)
+	}
 }
 
 // ---- Cdifit client ----

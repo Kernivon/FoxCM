@@ -6,10 +6,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
 
 const defaultConfigFile = "config.env"
+
+// resolvedConfigFile is the absolute path of the config file applied at
+// startup, or empty when only environment variables were used.
+var resolvedConfigFile string
 
 // AppConfig contains process-level configuration. Content settings (site title
 // and WebDAV) live in data/system.json and are managed from the admin panel.
@@ -24,6 +30,13 @@ type AppConfig struct {
 	UploadDir    string
 	SessionKey   []byte
 	CookieSecure bool
+
+	// BackupDir receives periodic SQLite snapshots and copies of config.env.
+	// BackupInterval <= 0 disables the background backup loop.
+	BackupDir      string
+	BackupInterval time.Duration
+	BackupKeep     int
+	ConfigFile     string
 
 	AdminEmails map[string]bool
 
@@ -44,6 +57,7 @@ type AppConfig struct {
 // file's directory, so the packaged build can be started from any directory.
 // LoadAppConfig 按环境变量、配置文件与默认值合并应用配置。
 func LoadAppConfig() (AppConfig, error) {
+	resolvedConfigFile = ""
 	if err := applyConfigFile(); err != nil {
 		return AppConfig{}, err
 	}
@@ -60,6 +74,14 @@ func LoadAppConfig() (AppConfig, error) {
 	}
 
 	dataDir := envOr("FOXCM_DATA_DIR", "./data")
+	backupInterval, err := parseBackupInterval(envOr("FOXCM_BACKUP_INTERVAL", "6h"))
+	if err != nil {
+		return AppConfig{}, err
+	}
+	backupKeep, err := strconv.Atoi(envOr("FOXCM_BACKUP_KEEP", "7"))
+	if err != nil || backupKeep < 1 {
+		backupKeep = 7
+	}
 	cfg := AppConfig{
 		Addr:               envOr("FOXCM_ADDR", ":6544"),
 		DataDir:            dataDir,
@@ -71,6 +93,10 @@ func LoadAppConfig() (AppConfig, error) {
 		UploadDir:          envOr("FOXCM_UPLOAD_DIR", filepath.Join(dataDir, "upload-staging")),
 		SessionKey:         []byte(secret),
 		CookieSecure:       envBool("FOXCM_COOKIE_SECURE", false),
+		BackupDir:          envOr("FOXCM_BACKUP_DIR", filepath.Join(dataDir, "backups")),
+		BackupInterval:     backupInterval,
+		BackupKeep:         backupKeep,
+		ConfigFile:         resolvedConfigFile,
 		AdminEmails:        parseAdminEmails(os.Getenv("FOXCM_ADMIN_EMAILS")),
 		CdifitBaseURL:      strings.TrimRight(envOr("CDIFIT_BASE_URL", "https://www.cdifit.cn"), "/"),
 		CdifitClientID:     strings.TrimSpace(os.Getenv("CDIFIT_CLIENT_ID")),
@@ -78,6 +104,26 @@ func LoadAppConfig() (AppConfig, error) {
 		CdifitRedirectURI:  strings.TrimSpace(os.Getenv("CDIFIT_REDIRECT_URI")),
 	}
 	return cfg, nil
+}
+
+// parseBackupInterval accepts Go durations ("6h", "30m", "0") and plain
+// integers interpreted as seconds.
+func parseBackupInterval(raw string) (time.Duration, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "0" {
+		return 0, nil
+	}
+	if seconds, err := strconv.Atoi(raw); err == nil {
+		if seconds < 0 {
+			return 0, fmt.Errorf("FOXCM_BACKUP_INTERVAL 不能为负数")
+		}
+		return time.Duration(seconds) * time.Second, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("解析 FOXCM_BACKUP_INTERVAL 失败: %q", raw)
+	}
+	return d, nil
 }
 
 func applyConfigFile() error {
@@ -115,6 +161,7 @@ func applyConfigFile() error {
 	if err := os.Chdir(filepath.Dir(absolute)); err != nil {
 		return fmt.Errorf("切换至配置文件目录失败: %w", err)
 	}
+	resolvedConfigFile = filepath.Join(filepath.Dir(absolute), filepath.Base(absolute))
 	return nil
 }
 

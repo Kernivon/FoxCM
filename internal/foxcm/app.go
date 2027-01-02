@@ -25,6 +25,11 @@ type App struct {
 	renderer *ViewRenderer
 	limiter  *loginLimiter
 
+	writeLimiter *actionRateLimiter
+	events       *eventHub
+	backupCancel context.CancelFunc
+	backupWG     sync.WaitGroup
+
 	webdavMu     sync.Mutex
 	webdavClient *webdavClient
 	webdavConfig WebDAVConfig
@@ -70,16 +75,22 @@ func NewApp(cfg AppConfig) (*App, error) {
 	app := &App{
 		cfg:            cfg,
 		store:          store,
-		sessions:       newSessionStore(sessionTTL),
+		sessions:       newSessionStore(store.db, sessionTTL),
 		cdifit:         newCdifitClient(cfg.CdifitBaseURL, cfg.CdifitClientID, cfg.CdifitClientSecret),
 		renderer:       renderer,
-		limiter:        newLoginLimiter(loginAttemptMax, loginAttemptSpan),
+		limiter:        newLoginLimiter(store.db, loginAttemptMax, loginAttemptSpan),
+		writeLimiter:   newActionRateLimiter(),
+		events:         newEventHub(),
 		uploads:        map[string]*pendingUpload{},
 		ffmpegLookPath: lookupFFmpeg,
 		ffmpegRun:      runFFmpegCommand,
 		coinReward:     secureCoinReward,
 	}
 	app.pruneUploadSessions()
+	if cfg.BackupDir == "" {
+		app.cfg.BackupDir = filepath.Join(cfg.DataDir, "backups")
+	}
+	app.startBackupLoop()
 	return app, nil
 }
 
@@ -88,6 +99,14 @@ func NewApp(cfg AppConfig) (*App, error) {
 func (a *App) Close() error {
 	if a == nil || a.store == nil {
 		return nil
+	}
+	if a.backupCancel != nil {
+		a.backupCancel()
+		a.backupWG.Wait()
+		a.backupCancel = nil
+	}
+	if a.events != nil {
+		a.events.close()
 	}
 	return a.store.Close()
 }
@@ -108,6 +127,13 @@ func (a *App) Router() *gin.Engine {
 	r.Static("/static", a.cfg.StaticDir)
 	r.StaticFile("/favicon.ico", a.cfg.StaticDir+"/favicon.png")
 
+	r.GET("/healthz", a.handleHealthz)
+	r.GET("/sitemap.xml", a.handleSitemap)
+	r.GET("/rss.xml", a.handleRSS)
+	r.GET("/manifest.webmanifest", a.handleManifest)
+	r.GET("/sw.js", a.handleServiceWorker)
+	r.GET("/oembed", a.handleOEmbed)
+
 	r.GET("/", a.handleHome)
 	r.GET("/search", a.handleSearch)
 	r.GET("/play/:filename", a.handlePlay)
@@ -121,14 +147,18 @@ func (a *App) Router() *gin.Engine {
 	r.GET("/register", func(c *gin.Context) { c.Redirect(http.StatusFound, "/login") })
 
 	r.GET("/upload", a.requireAuth(), a.handleUploadPage)
-	r.POST("/upload", a.requireAuth(), a.handleUploadSubmit)
+	r.POST("/upload", a.requireAuth(), a.rateLimit("upload", 6, 2), a.handleUploadSubmit)
 	r.GET("/user/:id", a.handleProfile)
 	r.GET("/favorites", a.requireAuth(), a.handleFavoritesPage)
+	r.GET("/history", a.requireAuth(), a.handleHistoryPage)
+	r.GET("/notifications", a.requireAuth(), a.handleNotificationsPage)
+	r.GET("/playlists", a.requireAuth(), a.handlePlaylistsPage)
+	r.GET("/playlists/:id", a.handlePlaylistDetailPage)
 	r.GET("/video/:filename/edit", a.requireAuth(), a.handleVideoEditPage)
 	r.POST("/video/:filename/edit", a.requireAuth(), a.handleVideoEditSubmit)
 	r.POST("/video/:filename/delete", a.requireAuth(), a.handleVideoDeleteSubmit)
 
-	r.POST("/api/uploads", a.requireAuth(), a.handleUploadInit)
+	r.POST("/api/uploads", a.requireAuth(), a.rateLimit("upload", 6, 2), a.handleUploadInit)
 	r.POST("/api/uploads/:id/video", a.requireAuth(), a.handleUploadVideo)
 	r.DELETE("/api/uploads/:id", a.requireAuth(), a.handleUploadCancel)
 
@@ -140,17 +170,35 @@ func (a *App) Router() *gin.Engine {
 	r.HEAD("/media/avatars/:filename", a.handleMediaAvatar)
 
 	r.POST("/api/videos/:filename/play", a.handleAPIPlay)
-	r.POST("/api/videos/:filename/like", a.requireAuth(), a.handleAPIToggleVideoLike)
-	r.POST("/api/videos/:filename/favorite", a.requireAuth(), a.handleAPIToggleVideoFavorite)
-	r.POST("/api/videos/:filename/tip", a.requireAuth(), a.handleAPITipVideo)
+	r.POST("/api/videos/:filename/like", a.requireAuth(), a.rateLimit("react", 60, 15), a.handleAPIToggleVideoLike)
+	r.POST("/api/videos/:filename/favorite", a.requireAuth(), a.rateLimit("react", 60, 15), a.handleAPIToggleVideoFavorite)
+	r.POST("/api/videos/:filename/tip", a.requireAuth(), a.rateLimit("tip", 10, 3), a.handleAPITipVideo)
 	r.GET("/api/coins/me", a.requireAuth(), a.handleAPICoinMe)
 	r.POST("/api/coins/checkin", a.requireAuth(), a.handleAPICheckIn)
-	r.POST("/api/videos/:filename/comments", a.requireAuth(), a.handleAPIAddComment)
+	r.POST("/api/videos/:filename/comments", a.requireAuth(), a.rateLimit("comment", 10, 3), a.handleAPIAddComment)
 	r.DELETE("/api/videos/:filename/comments/:id", a.requireAuth(), a.handleAPIDeleteComment)
 	r.POST("/api/videos/:filename/comments/:id/like", a.requireAuth(), a.handleAPIToggleCommentLike)
 	r.GET("/api/videos/:filename/danmaku", a.handleAPIDanmaku)
-	r.POST("/api/videos/:filename/danmaku", a.requireAuth(), a.handleAPIAddDanmaku)
+	r.POST("/api/videos/:filename/danmaku", a.requireAuth(), a.rateLimit("danmaku", 20, 5), a.handleAPIAddDanmaku)
 	r.DELETE("/api/videos/:filename/danmaku/:id", a.requireAuth(), a.handleAPIDeleteDanmaku)
+	r.GET("/api/videos/:filename/events", a.handleVideoEvents)
+	r.GET("/api/videos/:filename/related", a.handleAPIRelated)
+	r.GET("/api/videos/:filename/history", a.requireAuth(), a.handleAPIGetWatchHistory)
+	r.POST("/api/videos/:filename/history", a.requireAuth(), a.handleAPISaveWatchHistory)
+	r.POST("/api/videos/:filename/report", a.requireAuth(), a.handleAPIReport)
+	r.POST("/api/comments/:id/report", a.requireAuth(), a.handleAPIReportComment)
+	r.POST("/api/danmaku/:id/report", a.requireAuth(), a.handleAPIReportDanmaku)
+	r.GET("/api/notifications", a.requireAuth(), a.handleAPINotifications)
+	r.POST("/api/notifications/read", a.requireAuth(), a.handleAPINotificationsRead)
+	r.GET("/api/notifications/events", a.requireAuth(), a.handleNotificationEvents)
+	r.GET("/api/history", a.requireAuth(), a.handleAPIWatchHistory)
+	r.GET("/api/playlists", a.requireAuth(), a.handleAPIPlaylists)
+	r.POST("/api/playlists", a.requireAuth(), a.handleAPICreatePlaylist)
+	r.PUT("/api/playlists/:id", a.requireAuth(), a.handleAPIUpdatePlaylist)
+	r.DELETE("/api/playlists/:id", a.requireAuth(), a.handleAPIDeletePlaylist)
+	r.POST("/api/playlists/:id/videos", a.requireAuth(), a.handleAPIPlaylistAddVideo)
+	r.DELETE("/api/playlists/:id/videos/:filename", a.requireAuth(), a.handleAPIPlaylistRemoveVideo)
+	r.GET("/api/playlists/:id/videos", a.handleAPIListPlaylistVideos)
 
 	r.GET("/admin", a.requireAdmin(), a.handleAdminPage)
 	admin := r.Group("/api/admin", a.requireAdmin())
@@ -168,6 +216,11 @@ func (a *App) Router() *gin.Engine {
 	admin.PUT("/coins/settings", a.handleAdminUpdateCoinConfig)
 	admin.GET("/coins/transactions", a.handleAdminCoinTransactions)
 	admin.POST("/webdav/test", a.handleAdminTestWebDAV)
+	admin.GET("/reports", a.handleAdminReports)
+	admin.POST("/reports/:id/status", a.handleAdminUpdateReport)
+	admin.GET("/danmaku", a.handleAdminDanmaku)
+	admin.DELETE("/danmaku/:id", a.handleAdminDeleteDanmaku)
+	admin.PUT("/moderation", a.handleAdminUpdateModeration)
 
 	r.NoRoute(a.handleNotFound)
 	return r
@@ -442,6 +495,11 @@ func (a *App) pageData(c *gin.Context, title string) gin.H {
 		"CurrentPath":  c.Request.URL.Path,
 		"Flashes":      flashes,
 		"OAuthEnabled": a.cfg.OAuthEnabled(),
+	}
+	if logged {
+		data["UnreadNotifications"] = a.store.UnreadNotificationCount(user.ID)
+	} else {
+		data["UnreadNotifications"] = 0
 	}
 	return data
 }
