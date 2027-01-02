@@ -1,9 +1,12 @@
 package foxcm
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -258,5 +261,163 @@ func TestWebDAVProxyRedirectsAndDirectPlayback(t *testing.T) {
 	}
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "media-src 'self' https: http:") {
 		t.Fatalf("CSP does not allow direct/CDN video playback: %q", csp)
+	}
+}
+
+func TestStaticAssetsAreCacheBustedAndCoversLazyLoad(t *testing.T) {
+	cdifit := newFakeCdifit(t)
+	site := newTestSite(t, cdifit, nil)
+	for name, content := range map[string]string{
+		"css/app.css": "body { color: #fff; }",
+		"js/app.js":   "window.FoxCM = {};",
+	} {
+		path := filepath.Join(site.app.cfg.StaticDir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir static assets: %v", err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatalf("write static asset %s: %v", name, err)
+		}
+	}
+	ownerClient := site.client()
+	if resp := site.login(ownerClient, "user@example.com", "secret"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("owner login status %d", resp.StatusCode)
+	}
+	owner := findTestUser(t, site, "user@example.com")
+	video := seedTestVideo(t, site, owner, "FCV-CACHE0000001")
+
+	resp, home := site.request(site.client(), http.MethodGet, "/", nil, "", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("home status %d", resp.StatusCode)
+	}
+	for _, asset := range []string{
+		`/static/css/app.css?v=` + Version,
+		`/static/js/app.js?v=` + Version,
+		`/static/favicon.png?v=` + Version,
+	} {
+		if !strings.Contains(home, asset) {
+			t.Fatalf("page shell does not cache-bust %q", asset)
+		}
+	}
+	if !strings.Contains(home, `loading="lazy" decoding="async"`) {
+		t.Fatalf("home cover image must be lazy-loaded with async decoding")
+	}
+	resp, profile := site.request(site.client(), http.MethodGet, "/user/"+url.PathEscape(owner.ID), nil, "", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(profile, `loading="lazy" decoding="async"`) {
+		t.Fatalf("profile cover cards must be lazy-loaded: status=%d", resp.StatusCode)
+	}
+	resp, play := site.request(ownerClient, http.MethodGet, video.PlayURL(), nil, "", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("play status %d", resp.StatusCode)
+	}
+	for _, script := range []string{
+		`/static/js/player.js?v=` + Version,
+		`/static/js/danmaku.js?v=` + Version,
+		`/static/vendor/artplayer/artplayer.js?v=` + Version,
+	} {
+		if !strings.Contains(play, script) {
+			t.Fatalf("play page does not cache-bust %q", script)
+		}
+	}
+	if !strings.Contains(play, `data-ajax`) {
+		t.Fatalf("owner delete form is not progressively enhanced with AJAX")
+	}
+
+	resp, _ = site.request(site.client(), http.MethodGet, "/static/css/app.css?v="+Version, nil, "", nil)
+	if cache := resp.Header.Get("Cache-Control"); !strings.Contains(cache, "immutable") || !strings.Contains(cache, "max-age=31536000") {
+		t.Fatalf("versioned asset should be immutable, got %q", cache)
+	}
+	for _, path := range []string{"/static/css/app.css", "/static/css/app.css?v=3.2.1"} {
+		resp, _ = site.request(site.client(), http.MethodGet, path, nil, "", nil)
+		if cache := resp.Header.Get("Cache-Control"); !strings.Contains(cache, "no-cache") {
+			t.Fatalf("unversioned or stale asset %s should revalidate, got %q", path, cache)
+		}
+	}
+}
+
+func TestAJAXOwnerEditDeleteAndLogout(t *testing.T) {
+	cdifit := newFakeCdifit(t)
+	site := newTestSite(t, cdifit, nil)
+	ownerClient := site.client()
+	if resp := site.login(ownerClient, "user@example.com", "secret"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("owner login status %d", resp.StatusCode)
+	}
+	owner := findTestUser(t, site, "user@example.com")
+	video := seedTestVideo(t, site, owner, "FCV-AJAX0000001")
+	editPath := "/video/" + video.FCVID + "/edit"
+	deletePath := "/video/" + video.FCVID + "/delete"
+	ajaxHeaders := func(token string) map[string]string {
+		return map[string]string{"Accept": "application/json", "X-CSRF-Token": token}
+	}
+
+	token := site.csrf(ownerClient, editPath)
+	editForm := url.Values{"title": {"AJAX 更新的标题"}, "description": {"AJAX 简介"}, "category": {"生活"}}
+	resp, body := site.request(ownerClient, http.MethodPost, editPath, strings.NewReader(editForm.Encode()), "application/x-www-form-urlencoded", ajaxHeaders(token))
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("AJAX edit status=%d content-type=%q body=%s", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
+	var editResult map[string]any
+	if err := json.Unmarshal([]byte(body), &editResult); err != nil {
+		t.Fatalf("decode AJAX edit: %v body=%s", err, body)
+	}
+	if editResult["ok"] != true || editResult["redirect"] != video.PlayURL() || editResult["title"] != "AJAX 更新的标题" {
+		t.Fatalf("unexpected AJAX edit payload: %v", editResult)
+	}
+	updated, ok := site.app.store.GetVideo(video.FCVID)
+	if !ok || updated.Title != "AJAX 更新的标题" || updated.Description != "AJAX 简介" || updated.Category != "生活" {
+		t.Fatalf("AJAX edit was not persisted: %+v", updated)
+	}
+
+	invalid := url.Values{"title": {""}, "description": {"x"}, "category": {"不存在"}}
+	resp, body = site.request(ownerClient, http.MethodPost, editPath, strings.NewReader(invalid.Encode()), "application/x-www-form-urlencoded", ajaxHeaders(token))
+	if resp.StatusCode != http.StatusBadRequest || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") || !strings.Contains(body, `"error"`) {
+		t.Fatalf("invalid AJAX edit should return JSON 400: status=%d body=%s", resp.StatusCode, body)
+	}
+	if still, _ := site.app.store.GetVideo(video.FCVID); still.Title != "AJAX 更新的标题" {
+		t.Fatalf("invalid AJAX edit changed the title: %+v", still)
+	}
+
+	token = site.csrf(ownerClient, editPath)
+	resp, body = site.request(ownerClient, http.MethodPost, deletePath, nil, "", ajaxHeaders(token))
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("AJAX delete status=%d content-type=%q body=%s", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
+	var deleteResult map[string]any
+	if err := json.Unmarshal([]byte(body), &deleteResult); err != nil {
+		t.Fatalf("decode AJAX delete: %v body=%s", err, body)
+	}
+	if deleteResult["ok"] != true || deleteResult["redirect"] != "/user/"+owner.ID || deleteResult["profile_url"] != "/user/"+owner.ID {
+		t.Fatalf("unexpected AJAX delete payload: %v", deleteResult)
+	}
+	if _, ok := site.app.store.GetVideo(video.FCVID); ok {
+		t.Fatalf("AJAX delete did not remove the video")
+	}
+	for _, path := range []string{
+		filepath.Join(site.app.cfg.VideoDir, video.VideoFilename),
+		filepath.Join(site.app.cfg.CoverDir, video.CoverFilename),
+	} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("AJAX delete did not remove media %s: %v", path, err)
+		}
+	}
+
+	anonymous := site.client()
+	anonToken := site.csrf(anonymous, "/")
+	resp, body = site.request(anonymous, http.MethodPost, editPath, strings.NewReader(editForm.Encode()), "application/x-www-form-urlencoded", ajaxHeaders(anonToken))
+	if resp.StatusCode != http.StatusUnauthorized || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("anonymous AJAX edit should return JSON 401: status=%d body=%s", resp.StatusCode, body)
+	}
+
+	token = site.csrf(ownerClient, "/")
+	resp, body = site.request(ownerClient, http.MethodPost, "/logout", nil, "", ajaxHeaders(token))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("AJAX logout status=%d body=%s", resp.StatusCode, body)
+	}
+	var logoutResult map[string]any
+	if err := json.Unmarshal([]byte(body), &logoutResult); err != nil || logoutResult["ok"] != true || logoutResult["redirect"] != "/login" {
+		t.Fatalf("unexpected AJAX logout payload: err=%v body=%s", err, body)
+	}
+	if resp, _ := site.request(ownerClient, http.MethodGet, "/admin", nil, "", nil); resp.StatusCode == http.StatusOK {
+		t.Fatalf("AJAX logout kept the admin session alive")
 	}
 }
