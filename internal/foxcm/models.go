@@ -171,6 +171,9 @@ type Video struct {
 	FavoritedBy      []string `json:"favorited_by,omitempty"`
 	CoinCount        int      `json:"coin_count,omitempty"`
 	TippedBy         []string `json:"tipped_by,omitempty"`
+	DurationSec      float64  `json:"duration_sec,omitempty"`
+	Width            int      `json:"width,omitempty"`
+	Height           int      `json:"height,omitempty"`
 }
 
 func (v Video) IsLikedBy(userID string) bool {
@@ -251,6 +254,8 @@ type Comment struct {
 	Likes     int      `json:"likes"`
 	LikedBy   []string `json:"liked_by"`
 	AvatarURL string   `json:"-"`
+	ParentID  int      `json:"parent_id,omitempty"`
+	ReplyTo   string   `json:"reply_to_username,omitempty"`
 }
 
 func (c Comment) Copy() Comment {
@@ -386,9 +391,114 @@ func publicMediaOrigin(cfg WebDAVConfig) string {
 }
 
 type SystemConfig struct {
-	Title  string       `json:"title"`
-	WebDAV WebDAVConfig `json:"webdav"`
-	Coins  CoinConfig   `json:"coins"`
+	Title      string           `json:"title"`
+	WebDAV     WebDAVConfig     `json:"webdav"`
+	Coins      CoinConfig       `json:"coins"`
+	Moderation ModerationConfig `json:"moderation"`
+}
+
+// ModerationConfig controls sensitive-word filtering and the upload media
+// limits checked by ffprobe. Limits are inclusive maximums.
+type ModerationConfig struct {
+	SensitiveWords []string `json:"sensitive_words"`
+	MaxDurationSec int      `json:"max_duration_sec"`
+	MaxWidth       int      `json:"max_width"`
+	MaxHeight      int      `json:"max_height"`
+}
+
+func DefaultModerationConfig() ModerationConfig {
+	return ModerationConfig{
+		SensitiveWords: []string{"傻逼", "操你妈", "色情", "赌博", "毒品", "刷单", "代刷", "加微信", "免费领取", "点击链接"},
+		MaxDurationSec: 14400,
+		MaxWidth:       7680,
+		MaxHeight:      4320,
+	}
+}
+
+func (c *ModerationConfig) Normalize() {
+	cleaned := make([]string, 0, len(c.SensitiveWords))
+	seen := map[string]bool{}
+	for _, word := range c.SensitiveWords {
+		word = strings.TrimSpace(word)
+		if word == "" || seen[strings.ToLower(word)] {
+			continue
+		}
+		seen[strings.ToLower(word)] = true
+		cleaned = append(cleaned, word)
+	}
+	c.SensitiveWords = cleaned
+	if c.MaxDurationSec == 0 && c.MaxWidth == 0 && c.MaxHeight == 0 {
+		d := DefaultModerationConfig()
+		c.MaxDurationSec, c.MaxWidth, c.MaxHeight = d.MaxDurationSec, d.MaxWidth, d.MaxHeight
+	}
+}
+
+func (c ModerationConfig) Valid() bool {
+	return c.MaxDurationSec > 0 && c.MaxDurationSec <= 86400 &&
+		c.MaxWidth > 0 && c.MaxWidth <= 15360 &&
+		c.MaxHeight > 0 && c.MaxHeight <= 8640 &&
+		len(c.SensitiveWords) <= 2000
+}
+
+// Report is a user-submitted moderation report for a video, comment or danmaku.
+type Report struct {
+	ID           int64  `json:"id"`
+	TargetType   string `json:"target_type"`
+	VideoID      string `json:"video_id"`
+	TargetID     string `json:"target_id,omitempty"`
+	Reason       string `json:"reason"`
+	Detail       string `json:"detail,omitempty"`
+	ReporterID   string `json:"reporter_id"`
+	ReporterName string `json:"reporter_name"`
+	Status       string `json:"status"`
+	HandlerID    string `json:"handler_id,omitempty"`
+	HandlerName  string `json:"handler_name,omitempty"`
+	CreatedAt    string `json:"created_at"`
+	HandledAt    string `json:"handled_at,omitempty"`
+}
+
+// Notification is delivered to a user's message center.
+type Notification struct {
+	ID           int64  `json:"id"`
+	UserID       string `json:"user_id"`
+	Kind         string `json:"kind"`
+	Text         string `json:"text"`
+	Link         string `json:"link"`
+	FromUserID   string `json:"from_user_id,omitempty"`
+	FromUsername string `json:"from_username,omitempty"`
+	Read         bool   `json:"read"`
+	CreatedAt    string `json:"created_at"`
+}
+
+// WatchHistory stores the latest playback position for a user and video.
+type WatchHistory struct {
+	UserID    string  `json:"user_id"`
+	VideoID   string  `json:"video_id"`
+	Position  float64 `json:"position_sec"`
+	Duration  float64 `json:"duration_sec"`
+	UpdatedAt string  `json:"updated_at"`
+	Video     *Video  `json:"video,omitempty"`
+}
+
+// Playlist is a user-curated collection of videos.
+type Playlist struct {
+	ID          int64  `json:"id"`
+	UserID      string `json:"user_id"`
+	Username    string `json:"username,omitempty"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	IsPublic    bool   `json:"is_public"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+	VideoCount  int    `json:"video_count,omitempty"`
+	CoverURL    string `json:"cover_url,omitempty"`
+}
+
+type PlaylistVideo struct {
+	PlaylistID int64  `json:"playlist_id"`
+	VideoID    string `json:"video_id"`
+	Position   int    `json:"position"`
+	AddedAt    string `json:"added_at"`
 }
 
 // CoinConfig controls the daily check-in reward range and the price of one tip.
