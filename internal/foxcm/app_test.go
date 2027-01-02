@@ -409,7 +409,7 @@ func newTestSite(t *testing.T, cdifit *fakeCdifit, configure func(*AppConfig)) *
 	if err != nil {
 		t.Fatalf("newApp: %v", err)
 	}
-	t.Cleanup(app.Close)
+	t.Cleanup(func() { _ = app.Close() })
 	srv := httptest.NewServer(app.Router())
 	t.Cleanup(srv.Close)
 	return &testSite{t: t, app: app, server: srv}
