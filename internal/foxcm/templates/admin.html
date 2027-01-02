@@ -30,6 +30,10 @@
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5v9M9.4 10.4h4.1a1.8 1.8 0 0 1 0 3.6H10M9.4 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         <span>狐币管理</span>
       </button>
+      <button type="button" class="admin-nav-item" data-admin-tab="moderation">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.2 5 5.6v5.2c0 4.3 2.8 8.1 7 9.8 4.2-1.7 7-5.5 7-9.8V5.6L12 3.2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 11.8 2.1 2.1 4-4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>内容审核</span>
+      </button>
       <button type="button" class="admin-nav-item" data-admin-tab="settings">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         <span>系统设置</span>
@@ -246,6 +250,93 @@
           <span class="pager-info" id="coins-page-info">第 1 页</span>
           <button type="button" class="btn btn-ghost btn-sm" data-admin-page="coins" data-dir="1">下一页 →</button>
         </div>
+      </section>
+
+      <!-- Moderation -->
+      <section class="admin-panel" data-panel="moderation" id="moderation-panel">
+        <div class="panel-heading">
+          <div><h2>内容审核</h2><p>处理用户举报、管理弹幕，并配置敏感词与上传媒体限制</p></div>
+        </div>
+
+        <div class="panel-heading panel-heading-sub">
+          <div><h3>举报处理</h3><p>用户举报的视频、评论与弹幕</p></div>
+          <div class="moderation-filter">
+            <select class="form-control" id="moderation-report-status" aria-label="举报状态">
+              <option value="pending">待处理</option>
+              <option value="resolved">已处理</option>
+              <option value="dismissed">已驳回</option>
+              <option value="">全部</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>类型</th><th>对象</th><th>原因</th><th>举报人</th><th>状态</th><th>时间</th><th class="align-right">操作</th></tr></thead>
+            <tbody id="moderation-reports-body"><tr><td colspan="7"><div class="loading-line"></div></td></tr></tbody>
+          </table>
+        </div>
+        <div class="pager pager-sm">
+          <button type="button" class="btn btn-ghost btn-sm" data-moderation-page="reports" data-dir="-1">← 上一页</button>
+          <span class="pager-info" id="moderation-reports-page-info">第 1 页</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-moderation-page="reports" data-dir="1">下一页 →</button>
+        </div>
+
+        <div class="panel-heading panel-heading-sub">
+          <div><h3>弹幕管理</h3><p>检索并删除不当弹幕</p></div>
+        </div>
+        <div class="panel-toolbar">
+          <form class="inline-search" id="moderation-danmaku-search" role="search">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <input class="form-control" type="search" name="q" maxlength="100" placeholder="搜索弹幕内容、用户或视频…" aria-label="搜索弹幕">
+            <button type="submit" class="btn btn-secondary btn-sm">搜索</button>
+          </form>
+          <span class="toolbar-count" id="moderation-danmaku-total">—</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>弹幕内容</th><th>用户</th><th>所属视频</th><th>时间点</th><th>发送时间</th><th class="align-right">操作</th></tr></thead>
+            <tbody id="moderation-danmaku-body"><tr><td colspan="6"><div class="loading-line"></div></td></tr></tbody>
+          </table>
+        </div>
+        <div class="pager pager-sm">
+          <button type="button" class="btn btn-ghost btn-sm" data-moderation-page="danmaku" data-dir="-1">← 上一页</button>
+          <span class="pager-info" id="moderation-danmaku-page-info">第 1 页</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-moderation-page="danmaku" data-dir="1">下一页 →</button>
+        </div>
+
+        <div class="panel-heading panel-heading-sub">
+          <div><h3>审核配置</h3><p>敏感词过滤与上传视频媒体限制，修改后立即生效</p></div>
+        </div>
+        <form id="moderation-form" class="card settings-form">
+          <div class="settings-section">
+            <div class="settings-section-head"><h3>敏感词</h3><p>每行一个词，用户评论、弹幕、视频标题与描述命中时将被拒绝</p></div>
+            <div class="form-group">
+              <label class="form-label" for="moderation-words">敏感词列表</label>
+              <textarea class="form-control" id="moderation-words" name="sensitive_words" rows="6" placeholder="每行一个敏感词"></textarea>
+              <span class="form-hint">最多 2000 个词</span>
+            </div>
+          </div>
+          <div class="settings-section">
+            <div class="settings-section-head"><h3>上传限制</h3><p>超出限制的上传将被拒绝</p></div>
+            <div class="form-row coin-config-row">
+              <div class="form-group">
+                <label class="form-label" for="moderation-duration">最长时长（秒）</label>
+                <input class="form-control" id="moderation-duration" name="max_duration_sec" type="number" min="1" max="86400" step="1" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="moderation-width">最大宽度（像素）</label>
+                <input class="form-control" id="moderation-width" name="max_width" type="number" min="1" max="15360" step="1" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="moderation-height">最大高度（像素）</label>
+                <input class="form-control" id="moderation-height" name="max_height" type="number" min="1" max="8640" step="1" required>
+              </div>
+            </div>
+          </div>
+          <div class="settings-actions">
+            <button type="submit" class="btn btn-primary" data-submit-button>保存审核配置</button>
+          </div>
+        </form>
       </section>
 
       <!-- Settings -->

@@ -43,9 +43,10 @@ func adminListResponse(items any, total, page, size int) gin.H {
 func (a *App) handleAdminOverview(c *gin.Context) {
 	cfg := a.store.Config()
 	c.JSON(http.StatusOK, gin.H{
-		"stats": a.store.Stats(),
-		"title": cfg.Title,
-		"coins": cfg.Coins,
+		"stats":      a.store.Stats(),
+		"title":      cfg.Title,
+		"coins":      cfg.Coins,
+		"moderation": cfg.Moderation,
 		"webdav": gin.H{
 			"enabled":      cfg.WebDAV.Enabled,
 			"url":          cfg.WebDAV.URL,
