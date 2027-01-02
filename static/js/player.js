@@ -32,18 +32,20 @@
     autoplay: false,
     pip: !compact,
     autoSize: false,
-    autoMini: true,
+    // Phones should never keep a floating mini player after the player
+    // container has been scrolled out of view.
+    autoMini: !compact,
     screenshot: !compact,
     setting: true,
     loop: false,
     flip: !compact,
     playbackRate: true,
     aspectRatio: !compact,
-    // On phones use ArtPlayer's web-fullscreen so the danmaku overlay and the
-    // custom layout stay inside the fullscreen surface. Native fullscreen on
-    // small screens hands the picture to the system video player, which cannot
-    // render our HTML overlay.
-    fullscreen: true,
+    // On phones use ArtPlayer's web-fullscreen so the danmaku overlay, the
+    // composer and the custom layout stay inside the fullscreen surface.
+    // Native fullscreen on small screens hands the picture to the system video
+    // player, which cannot render our HTML overlay at all.
+    fullscreen: !compact,
     fullscreenWeb: true,
     miniProgressBar: true,
     mutex: true,

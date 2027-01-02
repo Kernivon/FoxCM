@@ -47,7 +47,26 @@
         </div>
         <div class="danmaku-foot">
           <span class="form-hint" id="danmaku-hint">{{if .LoggedIn}}弹幕会出现在视频当前播放位置，发送后所有观众可见。{{else}}登录后参与弹幕互动。{{end}}</span>
-          <button type="button" class="link-btn" id="danmaku-list-toggle" aria-expanded="false" aria-controls="danmaku-panel">查看弹幕列表</button>
+          <div class="danmaku-foot-actions">
+            <button type="button" class="link-btn" id="danmaku-settings-toggle" aria-expanded="false" aria-controls="danmaku-settings">弹幕设置</button>
+            <button type="button" class="link-btn" id="danmaku-list-toggle" aria-expanded="false" aria-controls="danmaku-panel">查看弹幕列表</button>
+          </div>
+        </div>
+        <div class="danmaku-settings" id="danmaku-settings" hidden>
+          <div class="danmaku-setting-row">
+            <label for="danmaku-size">弹幕大小</label>
+            <input type="range" id="danmaku-size" min="12" max="48" step="1" value="16" aria-label="弹幕字号">
+            <output for="danmaku-size" id="danmaku-size-value">16px</output>
+          </div>
+          <div class="danmaku-setting-row">
+            <label for="danmaku-area">弹幕显示区域</label>
+            <input type="range" id="danmaku-area" min="30" max="100" step="5" value="72" aria-label="弹幕显示区域高度百分比">
+            <output for="danmaku-area" id="danmaku-area-value">72%</output>
+          </div>
+          <div class="danmaku-settings-foot">
+            <span class="form-hint">调整会自动保存，并在全屏中同步生效。</span>
+            <button type="button" class="link-btn" id="danmaku-settings-reset">恢复默认</button>
+          </div>
         </div>
         <div class="danmaku-panel" id="danmaku-panel" hidden>
           <div class="danmaku-list" id="danmaku-list"></div>

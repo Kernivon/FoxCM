@@ -17,12 +17,31 @@
   const listToggle = document.getElementById('danmaku-list-toggle');
   const panel = document.getElementById('danmaku-panel');
   const listEl = document.getElementById('danmaku-list');
+  const settingsToggle = document.getElementById('danmaku-settings-toggle');
+  const settingsPanel = document.getElementById('danmaku-settings');
+  const sizeInput = document.getElementById('danmaku-size');
+  const areaInput = document.getElementById('danmaku-area');
+  const sizeValue = document.getElementById('danmaku-size-value');
+  const areaValue = document.getElementById('danmaku-area-value');
+  const settingsReset = document.getElementById('danmaku-settings-reset');
   const art = window.FoxCMPlayer || null;
   const video = art && art.video ? art.video : null;
   const ui = window.FoxCMUI || {};
   const baseUrl = `/api/videos/${encodeURIComponent(videoId)}/danmaku`;
   const storageKey = 'foxcm-danmaku-enabled';
+  const fontSizeKey = 'foxcm-danmaku-font-size';
+  const areaKey = 'foxcm-danmaku-area';
+  const DEFAULT_FONT_SIZE = 16;
+  const DEFAULT_AREA = 72;
+  const MIN_FONT_SIZE = 12;
+  const MAX_FONT_SIZE = 48;
+  const MIN_AREA = 30;
+  const MAX_AREA = 100;
   const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+  // Remember where the bar lives in the document so it can be restored after
+  // leaving fullscreen (where it is temporarily moved into the player).
+  const barParent = bar.parentNode;
+  const barAnchor = bar.nextSibling;
   const state = {
     items: [],
     emitted: new Set(),
@@ -32,12 +51,34 @@
     polling: false,
   };
   let enabled = true;
+  let overlayActive = false;
+  const settings = { fontSize: DEFAULT_FONT_SIZE, area: DEFAULT_AREA };
+
+  const clampNumber = (value, min, max, fallback) => {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(number)));
+  };
+  const loadStoredSetting = (key, min, max, fallback, step = 1) => {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (raw === null || raw === '') return fallback;
+      const number = Number(raw);
+      if (!Number.isFinite(number)) return fallback;
+      const stepped = Math.round((number - min) / step) * step + min;
+      return Math.min(max, Math.max(min, stepped));
+    } catch (_) {
+      return fallback;
+    }
+  };
 
   try {
     if (window.localStorage.getItem(storageKey) === 'off') enabled = false;
   } catch (_) {
     // Private browsing may disable storage; defaults remain in-memory.
   }
+  settings.fontSize = loadStoredSetting(fontSizeKey, MIN_FONT_SIZE, MAX_FONT_SIZE, DEFAULT_FONT_SIZE);
+  settings.area = loadStoredSetting(areaKey, MIN_AREA, MAX_AREA, DEFAULT_AREA, 5);
 
   const notify = (message, type = 'info') => {
     if (typeof ui.toast === 'function') ui.toast(message, type);
@@ -82,18 +123,96 @@
     bar.dataset.danmakuCount = String(state.items.length);
   }
 
-  // Keep the overlay inside the video element itself so it survives native
-  // fullscreen, where only the fullscreen element (and its descendants) render.
-  function mountLayer() {
+  function laneMetrics() {
+    const height = layer ? (layer.clientHeight || 180) : 180;
+    const laneHeight = Math.max(settings.fontSize + 6, Math.round(settings.fontSize * 1.5));
+    const lanes = Math.max(1, Math.floor((height - 8) / laneHeight));
+    return { height, laneHeight, lanes };
+  }
+
+  function applyLayerVars() {
+    if (!layer) return;
+    layer.style.setProperty('--dm-font-size', `${settings.fontSize}px`);
+    layer.style.setProperty('--dm-area', `${settings.area}%`);
+  }
+
+  function syncSettingsUI() {
+    if (sizeInput) sizeInput.value = String(settings.fontSize);
+    if (areaInput) areaInput.value = String(settings.area);
+    if (sizeValue) sizeValue.textContent = `${settings.fontSize}px`;
+    if (areaValue) areaValue.textContent = `${settings.area}%`;
+  }
+
+  function saveSettings() {
+    try {
+      window.localStorage.setItem(fontSizeKey, String(settings.fontSize));
+      window.localStorage.setItem(areaKey, String(settings.area));
+    } catch (_) { /* ignore storage failures */ }
+  }
+
+  function relayoutItems() {
+    if (!layer) return;
+    const { laneHeight, lanes } = laneMetrics();
+    for (const element of layer.children) {
+      const lane = Number(element.dataset.dmLane) || 0;
+      element.style.top = `${8 + (lane % lanes) * laneHeight}px`;
+      if (element.dataset.dmMode === 'scroll') {
+        const width = element.getBoundingClientRect().width || 120;
+        element.style.setProperty('--dm-end', `-${width + 16}px`);
+      }
+    }
+  }
+
+  function applySettings(persist) {
+    settings.fontSize = clampNumber(settings.fontSize, MIN_FONT_SIZE, MAX_FONT_SIZE, DEFAULT_FONT_SIZE);
+    settings.area = clampNumber(settings.area, MIN_AREA, MAX_AREA, DEFAULT_AREA);
+    applyLayerVars();
+    syncSettingsUI();
+    if (persist) saveSettings();
+    relayoutItems();
+  }
+
+  // ArtPlayer creates an inner .art-video-player surface and moves that
+  // element to <body> while web-fullscreen is active, so the host must be
+  // resolved through the player instance rather than by querying inside
+  // #video-player again. Keeping the overlay in that subtree makes it survive
+  // both native fullscreen and ArtPlayer's web-fullscreen.
+  function playerHost() {
+    if (art && art.template) {
+      if (art.template.$player && art.template.$player.nodeType === 1) return art.template.$player;
+      if (art.template.$container && art.template.$container.nodeType === 1) return art.template.$container;
+    }
+    const player = document.getElementById('video-player');
+    if (!player) return null;
+    return player.querySelector('.art-video-player') || player;
+  }
+
+  // Fullscreen on every device keeps the danmaku composer inside the player
+  // surface. On phones player.js uses ArtPlayer's web-fullscreen, so the bar is
+  // part of the fullscreen page and the on-screen keyboard still works.
+  function syncFullscreenLayout(force = false) {
     if (!layer) return;
     const player = document.getElementById('video-player');
     if (!player) return;
-    // ArtPlayer renders its own .art-video-player inside #video-player and
-    // makes that element the fullscreen surface. Keep the layer in that
-    // subtree so native container fullscreen and web-fullscreen both include
-    // the danmaku, above the video but below ArtPlayer's controls.
-    const host = player.querySelector('.art-video-player') || player;
+    const host = playerHost() || player;
     if (layer.parentNode !== host) host.appendChild(layer);
+    const docFullscreen = document.fullscreenElement === host || document.fullscreenElement === player
+      || document.webkitFullscreenElement === host || document.webkitFullscreenElement === player;
+    const isOverlay = Boolean(docFullscreen || (art && (art.fullscreen || art.fullscreenWeb)));
+    if (isOverlay) {
+      if (bar.parentNode !== host) host.appendChild(bar);
+      bar.classList.add('is-player-overlay');
+    } else {
+      if (bar.parentNode !== barParent) {
+        barParent.insertBefore(bar, barAnchor && barAnchor.parentNode === barParent ? barAnchor : null);
+      }
+      bar.classList.remove('is-player-overlay');
+    }
+    if (isOverlay !== overlayActive || force) {
+      overlayActive = isOverlay;
+      applyLayerVars();
+      sync(true);
+    }
   }
 
   function clearLayer() {
@@ -116,13 +235,18 @@
     element.className = `danmaku-item ${isTop ? 'danmaku-top' : 'danmaku-scroll'}`;
     element.textContent = item.content;
     element.style.color = item.color || '#ffffff';
+    element.dataset.dmMode = isTop ? 'top' : 'scroll';
+    const { laneHeight, lanes } = laneMetrics();
     if (isTop) {
-      element.style.top = `${8 + (state.topLane++ % 3) * 30}px`;
+      const topCount = Math.max(1, Math.min(4, lanes));
+      const lane = state.topLane++ % topCount;
+      element.dataset.dmLane = String(lane);
+      element.style.top = `${8 + lane * laneHeight}px`;
       element.style.setProperty('--dm-duration', '3.2s');
     } else {
-      const height = layer.clientHeight || 180;
-      const lanes = Math.max(2, Math.floor((height - 8) / 28));
-      element.style.top = `${8 + (state.lane++ % lanes) * 28}px`;
+      const lane = state.lane++ % lanes;
+      element.dataset.dmLane = String(lane);
+      element.style.top = `${8 + lane * laneHeight}px`;
       const length = Array.from(String(item.content)).length;
       const duration = Math.max(7, Math.min(12, 8 + length * 0.06));
       element.style.setProperty('--dm-start', `${layer.clientWidth || 640}px`);
@@ -333,11 +457,48 @@
     }
   }
 
-  mountLayer();
-  document.addEventListener('fullscreenchange', mountLayer);
-  document.addEventListener('webkitfullscreenchange', mountLayer);
+  applySettings(false);
+  syncFullscreenLayout();
+  document.addEventListener('fullscreenchange', () => syncFullscreenLayout());
+  document.addEventListener('webkitfullscreenchange', () => syncFullscreenLayout());
+  if (art && typeof art.on === 'function') {
+    art.on('fullscreen', () => syncFullscreenLayout());
+    art.on('fullscreenWeb', () => syncFullscreenLayout());
+  }
+  // Do not let taps on the composer bubble up to ArtPlayer's play/pause
+  // gesture handler while the bar is overlaid on the player.
+  for (const type of ['click', 'dblclick', 'pointerdown', 'mousedown', 'touchstart']) {
+    bar.addEventListener(type, (event) => event.stopPropagation());
+  }
 
   if (toggle) toggle.addEventListener('click', () => setEnabled(!enabled));
+
+  if (settingsToggle && settingsPanel) {
+    settingsToggle.addEventListener('click', () => {
+      const open = settingsPanel.hidden;
+      settingsPanel.hidden = !open;
+      settingsToggle.setAttribute('aria-expanded', String(open));
+    });
+  }
+  if (sizeInput) {
+    sizeInput.addEventListener('input', () => {
+      settings.fontSize = clampNumber(sizeInput.value, MIN_FONT_SIZE, MAX_FONT_SIZE, DEFAULT_FONT_SIZE);
+      applySettings(true);
+    });
+  }
+  if (areaInput) {
+    areaInput.addEventListener('input', () => {
+      settings.area = clampNumber(areaInput.value, MIN_AREA, MAX_AREA, DEFAULT_AREA);
+      applySettings(true);
+    });
+  }
+  if (settingsReset) {
+    settingsReset.addEventListener('click', () => {
+      settings.fontSize = DEFAULT_FONT_SIZE;
+      settings.area = DEFAULT_AREA;
+      applySettings(true);
+    });
+  }
 
   if (listToggle && panel) {
     listToggle.addEventListener('click', () => {

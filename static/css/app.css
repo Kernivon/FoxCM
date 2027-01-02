@@ -917,7 +917,7 @@ textarea.form-control { height: auto; min-height: 96px; padding: 9px 11px; resiz
   right: 0;
   left: 0;
   z-index: 40;
-  height: 72%;
+  height: var(--dm-area, 72%);
   overflow: hidden;
   pointer-events: none;
 }
@@ -925,7 +925,7 @@ textarea.form-control { height: auto; min-height: 96px; padding: 9px 11px; resiz
   position: absolute;
   display: inline-block;
   white-space: nowrap;
-  font-size: clamp(0.78rem, 1.5vw, 1rem);
+  font-size: var(--dm-font-size, 16px);
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: 0.01em;
@@ -1015,6 +1015,26 @@ textarea.form-control { height: auto; min-height: 96px; padding: 9px 11px; resiz
 .danmaku-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .danmaku-foot .form-hint { font-size: 0.74rem; }
 .danmaku-foot .link-btn { font-size: 0.76rem; white-space: nowrap; }
+.danmaku-foot-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.danmaku-settings[hidden] { display: none; }
+.danmaku-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.danmaku-setting-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.danmaku-setting-row label { flex: 0 0 118px; font-size: 0.78rem; color: var(--text-2); }
+.danmaku-setting-row input[type="range"] { flex: 1 1 160px; min-width: 0; accent-color: var(--brand); }
+.danmaku-setting-row output {
+  flex: 0 0 52px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--text-3);
+}
+.danmaku-settings-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .danmaku-panel[hidden] { display: none; }
 .danmaku-panel { padding-top: 10px; border-top: 1px solid var(--border); }
 .danmaku-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; }
@@ -1053,6 +1073,38 @@ textarea.form-control { height: auto; min-height: 96px; padding: 9px 11px; resiz
 .danmaku-text { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .danmaku-delete { flex: 0 0 auto; font-size: 0.72rem; }
 .danmaku-empty { margin: 4px 0; color: var(--text-3); font-size: 0.8rem; }
+/* In fullscreen the danmaku bar is moved inside the player surface so the
+   viewer can keep sending danmaku, change colours and resize the overlay. */
+.danmaku-bar.is-player-overlay {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--art-control-height, 46px) + 10px);
+  z-index: 65;
+  gap: 8px;
+  max-height: calc(100% - var(--art-control-height, 46px) - 24px);
+  padding: 10px 12px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(15, 18, 22, 0.78);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  color: #fff;
+  pointer-events: auto;
+}
+.danmaku-bar.is-player-overlay .form-hint,
+.danmaku-bar.is-player-overlay .danmaku-setting-row label { color: rgba(255, 255, 255, 0.72); }
+.danmaku-bar.is-player-overlay .danmaku-setting-row output { color: rgba(255, 255, 255, 0.85); }
+.danmaku-bar.is-player-overlay .link-btn { color: #dbeafe; }
+.danmaku-bar.is-player-overlay .danmaku-panel,
+.danmaku-bar.is-player-overlay .danmaku-settings { border-top-color: rgba(255, 255, 255, 0.16); }
+.danmaku-bar.is-player-overlay .danmaku-foot { justify-content: flex-end; }
+.danmaku-bar.is-player-overlay #danmaku-hint { display: none; }
+.danmaku-bar.is-player-overlay .danmaku-list { max-height: 120px; }
+.danmaku-bar.is-player-overlay .danmaku-input,
+.danmaku-bar.is-player-overlay .danmaku-mode { height: 34px; }
 .fcv-code {
   padding: 1px 6px;
   border-radius: 2px;
