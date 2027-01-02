@@ -157,3 +157,100 @@ func TestLegacyCategoryCanBeKeptOnEdit(t *testing.T) {
 		t.Fatalf("owner edit to unknown category: status %d body %s", resp.StatusCode, body)
 	}
 }
+
+// TestDeletingContentRemovesItsReports ensures that deleting a comment also
+// clears reports for its direct replies, and that creators deleting their own
+// danmaku clears reports for that danmaku.
+func TestDeletingContentRemovesItsReports(t *testing.T) {
+	cdifit := newFakeCdifit(t)
+	site := newTestSite(t, cdifit, nil)
+	client := site.client()
+	if resp := site.login(client, "user@example.com", "secret"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("login status: %d", resp.StatusCode)
+	}
+	user := findTestUser(t, site, "user@example.com")
+	video := seedTestVideo(t, site, user, "FCV-REPORTTEST")
+	store := site.app.store
+
+	root, err := store.AddComment(video.VideoFilename, user, "根评论")
+	if err != nil {
+		t.Fatalf("add root comment: %v", err)
+	}
+	reply, err := store.AddReplyComment(video.VideoFilename, user, "回复", root.ID)
+	if err != nil {
+		t.Fatalf("add reply: %v", err)
+	}
+	other, err := store.AddComment(video.VideoFilename, user, "其他评论")
+	if err != nil {
+		t.Fatalf("add other comment: %v", err)
+	}
+	report := func(targetType, targetID, reason string) {
+		t.Helper()
+		if _, err := store.CreateReport(Report{
+			TargetType: targetType, VideoID: video.FCVID, TargetID: targetID,
+			Reason: reason, ReporterID: user.ID, ReporterName: user.Username,
+		}); err != nil {
+			t.Fatalf("create %s report (%s): %v", targetType, reason, err)
+		}
+	}
+	report("comment", fmt.Sprintf("%d", root.ID), "根评论举报")
+	report("comment", fmt.Sprintf("%d", reply.ID), "回复举报")
+	report("comment", fmt.Sprintf("%d", other.ID), "其他评论举报")
+
+	if ok, err := store.DeleteComment(video.VideoFilename, root.ID); err != nil || !ok {
+		t.Fatalf("delete root comment: ok=%v err=%v", ok, err)
+	}
+	remaining, total := store.ListReports("", 1, 100)
+	if total != 1 || len(remaining) != 1 || remaining[0].TargetID != fmt.Sprintf("%d", other.ID) {
+		t.Fatalf("unexpected reports after comment deletion: total=%d items=%+v", total, remaining)
+	}
+
+	danmaku, err := store.AddDanmaku(video.VideoFilename, user, "待删除弹幕", "#ffffff", "scroll", 1)
+	if err != nil {
+		t.Fatalf("add danmaku: %v", err)
+	}
+	report("danmaku", formatInt64(danmaku.ID), "弹幕举报")
+	if err := store.DeleteDanmaku(video.VideoFilename, danmaku.ID, user); err != nil {
+		t.Fatalf("delete danmaku: %v", err)
+	}
+	remaining, total = store.ListReports("", 1, 100)
+	if total != 1 || len(remaining) != 1 {
+		t.Fatalf("unexpected reports after danmaku deletion: total=%d items=%+v", total, remaining)
+	}
+}
+
+// TestDuplicatePendingReportDetectedBeyondFirstPage ensures duplicate pending
+// reports are detected with a direct query rather than scanning only the first
+// page of pending reports (which is capped at 100 rows).
+func TestDuplicatePendingReportDetectedBeyondFirstPage(t *testing.T) {
+	cdifit := newFakeCdifit(t)
+	site := newTestSite(t, cdifit, nil)
+	client := site.client()
+	if resp := site.login(client, "user@example.com", "secret"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("login status: %d", resp.StatusCode)
+	}
+	user := findTestUser(t, site, "user@example.com")
+	video := seedTestVideo(t, site, user, "FCV-DUPLICATETEST")
+	store := site.app.store
+
+	if _, err := store.CreateReport(Report{
+		TargetType: "video", VideoID: video.FCVID, Reason: "第一次举报",
+		ReporterID: user.ID, ReporterName: user.Username,
+	}); err != nil {
+		t.Fatalf("first report: %v", err)
+	}
+	for i := 0; i < 105; i++ {
+		if _, err := store.CreateReport(Report{
+			TargetType: "video", VideoID: video.FCVID, Reason: "其他用户举报",
+			ReporterID: fmt.Sprintf("other-%d", i), ReporterName: fmt.Sprintf("其他用户%d", i),
+		}); err != nil {
+			t.Fatalf("seed pending report %d: %v", i, err)
+		}
+	}
+	if _, err := store.CreateReport(Report{
+		TargetType: "video", VideoID: video.FCVID, Reason: "重复举报",
+		ReporterID: user.ID, ReporterName: user.Username,
+	}); err != errDuplicateReport {
+		t.Fatalf("duplicate report: got err %v, want %v", err, errDuplicateReport)
+	}
+}

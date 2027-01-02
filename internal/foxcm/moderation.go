@@ -67,6 +67,9 @@ func apiStoreError(c *gin.Context, err error, notFoundMsg string) {
 			return
 		}
 	}
+	if errors.Is(err, errDuplicateReport) {
+		status = http.StatusConflict
+	}
 	apiError(c, status, err.Error())
 }
 
@@ -90,15 +93,7 @@ func (a *App) submitReport(c *gin.Context, targetType, videoKey, targetID string
 	if targetID == "" {
 		targetID = payload.TargetID
 	}
-	// One user may not spam duplicate pending reports for the same target.
-	existing, _ := a.store.ListReports("pending", 1, 200)
-	for _, r := range existing {
-		if r.ReporterID == user.ID && r.TargetType == targetType && r.VideoID == video.VideoFilename &&
-			r.TargetID == targetID {
-			apiError(c, http.StatusConflict, "你已举报过该内容，请等待处理")
-			return
-		}
-	}
+	// Duplicate pending reports are rejected atomically inside CreateReport.
 	report, err := a.store.CreateReport(Report{
 		TargetType: targetType, VideoID: video.VideoFilename, TargetID: targetID,
 		Reason: payload.Reason, Detail: payload.Detail,

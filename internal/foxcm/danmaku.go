@@ -163,6 +163,9 @@ func (s *Store) DeleteDanmaku(filename string, id int64, actor User) error {
 		s.danmaku[videoFilename] = list
 		return err
 	}
+	if s.db != nil {
+		_, _ = s.db.Exec(`DELETE FROM reports WHERE target_type = 'danmaku' AND target_id = ?`, formatInt64(id))
+	}
 	return nil
 }
 

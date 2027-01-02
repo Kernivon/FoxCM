@@ -28,6 +28,8 @@ func (s *Store) UpdateModerationConfig(cfg ModerationConfig) error {
 
 // ---- Reports ----
 
+var errDuplicateReport = errors.New("你已举报过该内容，请等待处理")
+
 func (s *Store) CreateReport(r Report) (Report, error) {
 	r.TargetType = strings.ToLower(strings.TrimSpace(r.TargetType))
 	r.TargetID = strings.TrimSpace(r.TargetID)
@@ -75,6 +77,16 @@ func (s *Store) CreateReport(r Report) (Report, error) {
 		}
 	} else if r.TargetType != "video" {
 		return Report{}, errors.New("缺少视频标识")
+	}
+	if s.db != nil {
+		var pending int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM reports WHERE reporter_id = ? AND target_type = ? AND video_id = ? AND target_id = ? AND status = 'pending'`,
+			r.ReporterID, r.TargetType, r.VideoID, r.TargetID).Scan(&pending); err != nil {
+			return Report{}, err
+		}
+		if pending > 0 {
+			return Report{}, errDuplicateReport
+		}
 	}
 	res, err := s.db.Exec(`INSERT INTO reports(target_type, video_id, target_id, reason, detail,
 		reporter_id, reporter_name, status, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,

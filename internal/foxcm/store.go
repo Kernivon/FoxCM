@@ -1359,16 +1359,19 @@ func (s *Store) DeleteComment(filename string, commentID int) (bool, error) {
 	}
 	// Removing a comment also removes its direct replies.
 	kept := make([]Comment, 0, len(list))
+	removedIDs := make([]any, 0, 2)
 	for _, c := range list {
 		if c.ID == commentID || c.ParentID == commentID {
+			removedIDs = append(removedIDs, fmt.Sprintf("%d", c.ID))
 			continue
 		}
 		kept = append(kept, c)
 	}
 	s.comments[filename] = kept
-	if s.db != nil {
-		_, _ = s.db.Exec(`DELETE FROM reports WHERE target_type = 'comment' AND video_id = ? AND target_id = ?`,
-			filename, fmt.Sprintf("%d", commentID))
+	if s.db != nil && len(removedIDs) > 0 {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(removedIDs)), ",")
+		args := append([]any{filename}, removedIDs...)
+		_, _ = s.db.Exec(`DELETE FROM reports WHERE target_type = 'comment' AND video_id = ? AND target_id IN (`+marks+`)`, args...)
 	}
 	if len(s.comments[filename]) == 0 {
 		delete(s.comments, filename)
