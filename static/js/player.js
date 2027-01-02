@@ -49,6 +49,10 @@
     moreVideoAttr: { playsinline: true },
   });
 
+  // Shared with the danmaku layer and future player extensions on this page.
+  window.FoxCMPlayer = art;
+  window.dispatchEvent(new CustomEvent('foxcm:player-ready', { detail: { art } }));
+
   const switchToFallback = () => {
     if (usingFallback || !fallbackUrl) return;
     if (normalize(playUrl) === normalize(fallbackUrl)) return;

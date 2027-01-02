@@ -895,6 +895,9 @@
     });
   }
 
+  // Shared page helpers for independent player widgets such as danmaku.
+  window.FoxCMUI = { api, toast };
+
   // Admin console -----------------------------------------------------------
   const adminRoot = document.getElementById('admin-app');
   if (adminRoot) initAdmin(adminRoot);
