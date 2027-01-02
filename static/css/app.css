@@ -1995,8 +1995,8 @@ a.notification-text:hover { color: var(--brand-strong); text-decoration: underli
 .comment-reply-item { display: block; padding: 6px 0; }
 .comment-reply-item .comment-body { margin: 4px 0; }
 .reply-to { color: var(--brand-strong); margin-right: 4px; }
-.related-card { display: flex; flex-direction: column; gap: 10px; }
-.related-card h3 { margin: 0 0 10px; font-size: 0.95rem; font-weight: 600; }
+.related-card { display: flex; flex-direction: column; gap: 10px; padding: 18px; }
+.related-card h3 { margin: 0; font-size: 0.95rem; font-weight: 600; }
 .related-list { display: flex; flex-direction: column; gap: 10px; max-height: 520px; overflow-y: auto; }
 .related-item { display: flex; gap: 10px; color: inherit; padding: 6px; border-radius: var(--radius-sm); }
 .related-item:hover { background: var(--surface-2); }
