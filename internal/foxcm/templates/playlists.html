@@ -1,0 +1,53 @@
+{{define "content"}}
+<section class="page-section container playlists-page">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">MY PLAYLISTS</span>
+      <h1>播放列表</h1>
+      <p>把喜欢的视频收进自己的播放列表，公开列表可以分享给其他人。</p>
+    </div>
+    <a href="/history" class="btn btn-secondary">观看历史</a>
+  </div>
+
+  <form class="playlist-create-form" id="playlist-create-form" data-csrf="{{.CSRF}}">
+    <div class="form-row">
+      <label for="playlist-name">列表名称</label>
+      <input type="text" id="playlist-name" name="name" maxlength="60" placeholder="例如：周末补番" required>
+    </div>
+    <div class="form-row">
+      <label for="playlist-description">简介（可选）</label>
+      <input type="text" id="playlist-description" name="description" maxlength="300" placeholder="一句话介绍这个列表">
+    </div>
+    <div class="form-row form-row-inline">
+      <label class="checkbox-label"><input type="checkbox" name="is_public" id="playlist-public"> 公开列表</label>
+      <button type="submit" class="btn btn-primary" data-playlist-create>创建播放列表</button>
+    </div>
+  </form>
+
+  <div id="playlist-list" class="playlist-list">
+    {{range .Playlists}}
+      <article class="playlist-card" data-playlist-id="{{.ID}}">
+        <div class="playlist-card-body">
+          <h3 class="playlist-card-title"><a href="/playlists/{{.ID}}">{{.Name}}</a></h3>
+          {{if .Description}}<p class="playlist-card-desc">{{.Description}}</p>{{end}}
+          <div class="playlist-card-meta">
+            <span>{{.VideoCount}} 个视频</span>
+            <span class="badge{{if .IsPublic}} badge-public{{end}}">{{if .IsPublic}}公开{{else}}仅自己可见{{end}}</span>
+            <span>更新于 {{timeAgo .UpdatedAt}}</span>
+          </div>
+        </div>
+        <div class="playlist-card-actions">
+          <a class="btn btn-secondary btn-xs" href="/playlists/{{.ID}}">查看</a>
+          <button type="button" class="btn btn-ghost btn-xs js-delete-playlist" data-playlist-id="{{.ID}}" data-csrf="{{.CSRF}}">删除</button>
+        </div>
+      </article>
+    {{else}}
+      <div class="empty-state">
+        <span class="empty-star" aria-hidden="true">≡</span>
+        <h3>还没有播放列表</h3>
+        <p>用上面的表单创建一个列表，然后在播放页把视频加入列表。</p>
+      </div>
+    {{end}}
+  </div>
+</section>
+{{end}}

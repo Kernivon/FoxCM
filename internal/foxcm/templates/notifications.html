@@ -1,0 +1,36 @@
+{{define "content"}}
+<section class="page-section container notifications-page">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">MESSAGE CENTER</span>
+      <h1>消息中心</h1>
+      <p>回复、投币等互动消息会出现在这里。<span id="notification-unread-count">{{.Unread}}</span> 条未读。</p>
+    </div>
+    <div class="heading-actions">
+      <button type="button" class="btn btn-secondary btn-sm" id="mark-all-read" data-csrf="{{.CSRF}}">全部标为已读</button>
+    </div>
+  </div>
+
+  <div class="notification-list" id="notification-list">
+    {{range .Notifications}}
+      <article class="notification-item{{if not .Read}} is-unread{{end}}" data-id="{{.ID}}">
+        <div class="notification-dot" aria-hidden="true"></div>
+        <div class="notification-body">
+          {{if .Link}}<a href="{{.Link}}" class="notification-text">{{.Text}}</a>{{else}}<span class="notification-text">{{.Text}}</span>{{end}}
+          <div class="notification-meta">
+            <span class="notification-kind notification-kind-{{.Kind}}">{{if eq .Kind "reply"}}回复{{else if eq .Kind "tip"}}投币{{else}}通知{{end}}</span>
+            <span>{{timeAgo .CreatedAt}}</span>
+          </div>
+        </div>
+        {{if not .Read}}<button type="button" class="btn btn-ghost btn-xs js-mark-read" data-id="{{.ID}}" data-csrf="{{.CSRF}}">标为已读</button>{{end}}
+      </article>
+    {{else}}
+      <div class="empty-state">
+        <span class="empty-star" aria-hidden="true">✉</span>
+        <h3>暂无消息</h3>
+        <p>当有人回复你的评论或给你的视频投币时，你会在这里收到通知。</p>
+      </div>
+    {{end}}
+  </div>
+</section>
+{{end}}

@@ -1,0 +1,41 @@
+{{define "content"}}
+<section class="page-section container history-page">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">WATCH HISTORY</span>
+      <h1>观看历史</h1>
+      <p>最近观看的视频会记录在这里，点击即可从上次进度继续播放。</p>
+    </div>
+    <a href="/playlists" class="btn btn-secondary">我的播放列表</a>
+  </div>
+
+  {{if .History}}
+    <ul class="history-list" id="history-list">
+      {{range $h := .History}}
+        <li class="history-row">
+          {{if $h.Video}}
+            <a class="history-thumb" href="{{$h.Video.PlayURL}}">
+              <img src="{{$h.Video.CoverURLPath}}" alt="{{$h.Video.Title}} 的封面" loading="lazy">
+            </a>
+            <div class="history-info">
+              <a class="history-title" href="{{$h.Video.PlayURL}}">{{$h.Video.Title}}</a>
+              <span class="history-meta">{{$h.Video.Uploader}} · {{timeAgo $h.UpdatedAt}}</span>
+              <span class="history-progress" data-position="{{printf "%.0f" $h.Position}}" data-duration="{{printf "%.0f" $h.Duration}}"></span>
+            </div>
+            <a class="btn btn-secondary btn-xs" href="{{$h.Video.PlayURL}}">继续观看</a>
+          {{end}}
+        </li>
+      {{end}}
+    </ul>
+  {{else}}
+    <div class="empty-state">
+      <span class="empty-star" aria-hidden="true">☆</span>
+      <h3>还没有观看记录</h3>
+      <p>播放视频时我们会记住你的进度，下次回来可以直接接着看。</p>
+      <div class="empty-actions">
+        <a href="/" class="btn btn-primary">去发现视频</a>
+      </div>
+    </div>
+  {{end}}
+</section>
+{{end}}

@@ -20,6 +20,14 @@
   {{if .MetaDescription}}<meta name="twitter:description" content="{{.MetaDescription}}">{{end}}
   {{if .OGImage}}<meta name="twitter:image" content="{{.OGImage}}">{{end}}
   <link rel="icon" type="image/png" href="/static/favicon.png?v={{appVersion}}">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0f1117">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="{{.SiteTitle}}">
+  <link rel="apple-touch-icon" href="/static/favicon.png">
+  {{if .OEmbedURL}}<link rel="alternate" type="application/json+oembed" href="{{.OEmbedURL}}">{{end}}
+  <link rel="alternate" type="application/rss+xml" title="{{.SiteTitle}} 最新视频" href="/rss.xml">
   <link rel="stylesheet" href="/static/css/app.css?v={{appVersion}}">
   <script src="/static/js/app.js?v={{appVersion}}" defer></script>
 </head>
@@ -39,6 +47,8 @@
         <a href="/search" class="nav-link{{if eq .CurrentPath "/search"}} is-active{{end}}">发现</a>
         {{if .LoggedIn}}<a href="/upload" class="nav-link{{if eq .CurrentPath "/upload"}} is-active{{end}}">上传</a>{{end}}
         {{if .LoggedIn}}<a href="/favorites" class="nav-link{{if eq .CurrentPath "/favorites"}} is-active{{end}}">收藏</a>{{end}}
+        {{if .LoggedIn}}<a href="/history" class="nav-link{{if eq .CurrentPath "/history"}} is-active{{end}}">历史</a>{{end}}
+        {{if .LoggedIn}}<a href="/playlists" class="nav-link{{if eq .CurrentPath "/playlists"}} is-active{{end}}">列表</a>{{end}}
         {{if .IsAdmin}}<a href="/admin" class="nav-link{{if eq .CurrentPath "/admin"}} is-active{{end}}">管理</a>{{end}}
       </nav>
 
@@ -65,6 +75,10 @@
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
             上传
           </a>
+          <a href="/notifications" class="icon-btn notification-btn{{if eq .CurrentPath "/notifications"}} is-active{{end}}" title="消息中心" aria-label="消息中心">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6Zm3.5 9a2.5 2.5 0 0 0 5 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="notification-badge{{if eq .UnreadNotifications 0}} is-hidden{{end}}" data-unread-badge>{{.UnreadNotifications}}</span>
+          </a>
           <details class="user-menu">
             <summary class="user-chip" aria-label="账号菜单">
               <span class="avatar-stack avatar-stack-sm user-chip-avatar">
@@ -81,6 +95,9 @@
               </div>
               <a href="/user/{{.CurrentUser.ID}}" class="dropdown-link">个人主页</a>
               <a href="/favorites" class="dropdown-link">我的收藏</a>
+              <a href="/history" class="dropdown-link">观看历史</a>
+              <a href="/playlists" class="dropdown-link">我的播放列表</a>
+              <a href="/notifications" class="dropdown-link">消息中心{{if .UnreadNotifications}} <span class="badge">{{.UnreadNotifications}}</span>{{end}}</a>
               <a href="/upload" class="dropdown-link">上传视频</a>
               {{if .IsAdmin}}<a href="/admin" class="dropdown-link">管理后台</a>{{end}}
         <form action="/logout" method="post" data-ajax>
@@ -126,6 +143,9 @@
         <a href="/search">发现</a>
         {{if .LoggedIn}}<a href="/upload">上传视频</a>{{end}}
         {{if .LoggedIn}}<a href="/favorites">我的收藏</a>{{end}}
+        {{if .LoggedIn}}<a href="/history">观看历史</a>{{end}}
+        {{if .LoggedIn}}<a href="/playlists">播放列表</a>{{end}}
+        {{if .LoggedIn}}<a href="/notifications">消息中心</a>{{end}}
       </div>
       <p class="footer-copy">© {{.CurrentYear}} {{.SiteTitle}} · FoxCM {{appVersion}} · 媒体存储：WebDAV · 登录服务：Cdifit</p>
     </div>
