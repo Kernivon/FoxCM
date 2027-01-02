@@ -18,6 +18,7 @@ func TestVisualDanmakuPreview(t *testing.T) {
 	}
 	cdifit := newFakeCdifit(t)
 	site := newTestSite(t, cdifit, nil)
+	copyVisualTree(t, filepath.Join("..", "..", "static"), site.app.cfg.StaticDir)
 	client := site.client()
 	if resp := site.login(client, "admin@example.com", "secret"); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("owner login status: %d", resp.StatusCode)
@@ -59,4 +60,29 @@ func TestVisualDanmakuPreview(t *testing.T) {
 	}
 	fmt.Printf("VISUAL_URL=%s\nVISUAL_COOKIE=%s\nVISUAL_VIDEO=%s\n", site.server.URL, strings.Join(pairs, "; "), video.FCVID)
 	select {}
+}
+
+func copyVisualTree(t *testing.T, source, target string) {
+	t.Helper()
+	err := filepath.Walk(source, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		dest := filepath.Join(target, rel)
+		if info.IsDir() {
+			return os.MkdirAll(dest, 0o755)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dest, raw, 0o600)
+	})
+	if err != nil {
+		t.Fatalf("copy visual static tree: %v", err)
+	}
 }
