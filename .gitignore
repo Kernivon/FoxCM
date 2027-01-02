@@ -4,9 +4,11 @@ static/uploads
 build/
 .env
 config.local.env
+data/session.secret
 /.visual-media/
 /.*.log
 /.*.mjs
 /.*.png
 /.*.jpg
 /.*.jpeg
+/.trae*
