@@ -87,7 +87,7 @@
           {{if $.IsSelf}}
             <div class="owner-card-actions">
               <a href="/video/{{.PublicID}}/edit" class="btn btn-secondary btn-xs">编辑</a>
-              <form action="/video/{{.PublicID}}/delete" method="post" data-confirm="确定删除《{{.Title}}》吗？视频和封面将一并清理，且无法恢复。">
+                <form action="/video/{{.PublicID}}/delete" method="post" data-confirm="确定删除《{{.Title}}》吗？视频和封面将一并清理，且无法恢复。" data-ajax>
                 <input type="hidden" name="_csrf" value="{{$.CSRF}}">
                 <button type="submit" class="btn btn-danger-ghost btn-xs">删除</button>
               </form>

@@ -10,7 +10,7 @@
   </div>
 
   <div class="upload-layout">
-    <form class="card upload-form edit-form" action="/video/{{.Video.PublicID}}/edit" method="post">
+    <form class="card upload-form edit-form" action="/video/{{.Video.PublicID}}/edit" method="post" data-ajax>
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       {{if .Error}}<div class="alert alert-error" role="alert"><span>{{.Error}}</span></div>{{end}}
 
@@ -46,7 +46,7 @@
       <div class="upload-actions">
         <div class="edit-form-actions">
           <a href="{{.Video.PlayURL}}" class="btn btn-secondary">取消</a>
-          <button type="submit" class="btn btn-primary">保存修改</button>
+          <button type="submit" class="btn btn-primary" data-submit-button>保存修改</button>
         </div>
         <p class="form-hint">标题、分类和简介会立即展示在播放页、搜索和列表中。</p>
       </div>
@@ -55,7 +55,7 @@
     <aside class="upload-side edit-side">
       <div class="card edit-preview-card">
         <div class="edit-cover">
-          <img src="{{.Video.CoverURLPath}}" alt="{{.Video.Title}} 的封面">
+          <img src="{{.Video.CoverURLPath}}" alt="{{.Video.Title}} 的封面" loading="lazy" decoding="async">
           <span class="video-category">{{.Video.Category}}</span>
         </div>
         <div class="edit-preview-body">
@@ -73,7 +73,7 @@
       <div class="card danger-zone">
         <h3>删除视频</h3>
         <p>删除后视频、封面、评论以及相关的点赞和收藏记录会一并移除，且无法恢复。</p>
-        <form action="/video/{{.Video.PublicID}}/delete" method="post" data-confirm="确定删除《{{.Video.Title}}》吗？视频和封面将一并清理，且无法恢复。">
+        <form action="/video/{{.Video.PublicID}}/delete" method="post" data-confirm="确定删除《{{.Video.Title}}》吗？视频和封面将一并清理，且无法恢复。" data-ajax>
           <input type="hidden" name="_csrf" value="{{.CSRF}}">
           <button type="submit" class="btn btn-danger-ghost btn-full">删除这个视频</button>
         </form>

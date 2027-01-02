@@ -1,7 +1,7 @@
 {{define "content"}}
-<script src="/static/vendor/artplayer/artplayer.js" defer></script>
-<script src="/static/js/player.js" defer></script>
-<script src="/static/js/danmaku.js" defer></script>
+  <script src="/static/vendor/artplayer/artplayer.js?v={{appVersion}}" defer></script>
+  <script src="/static/js/player.js?v={{appVersion}}" defer></script>
+  <script src="/static/js/danmaku.js?v={{appVersion}}" defer></script>
 <section class="page-section container play-page" id="play-page" data-video="{{.Video.PublicID}}">
   <div class="play-grid">
     <div class="play-main">
@@ -128,7 +128,7 @@
             </div>
             <div class="owner-toolbar-actions">
               <a href="/video/{{.Video.PublicID}}/edit" class="btn btn-secondary btn-sm">编辑视频</a>
-              <form action="/video/{{.Video.PublicID}}/delete" method="post" data-confirm="确定删除《{{.Video.Title}}》吗？视频和封面将一并清理，且无法恢复。">
+            <form action="/video/{{.Video.PublicID}}/delete" method="post" data-confirm="确定删除《{{.Video.Title}}》吗？视频和封面将一并清理，且无法恢复。" data-ajax>
                 <input type="hidden" name="_csrf" value="{{.CSRF}}">
                 <button type="submit" class="btn btn-danger-ghost btn-sm">删除视频</button>
               </form>

@@ -20,7 +20,7 @@
     </div>
     {{if .Featured}}
       <a class="featured-card" href="{{.Featured.PlayURL}}">
-        <img src="{{.Featured.CoverURLPath}}" alt="{{.Featured.Title}} 的封面">
+          <img src="{{.Featured.CoverURLPath}}" alt="{{.Featured.Title}} 的封面" loading="lazy" decoding="async">
         <span class="featured-info">
           <span class="featured-label">{{.Featured.Category}}</span>
           <strong>{{.Featured.Title}}</strong>

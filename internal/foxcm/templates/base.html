@@ -19,9 +19,9 @@
   {{if .OGTitle}}<meta name="twitter:title" content="{{.OGTitle}}">{{end}}
   {{if .MetaDescription}}<meta name="twitter:description" content="{{.MetaDescription}}">{{end}}
   {{if .OGImage}}<meta name="twitter:image" content="{{.OGImage}}">{{end}}
-  <link rel="icon" type="image/png" href="/static/favicon.png">
-  <link rel="stylesheet" href="/static/css/app.css">
-  <script src="/static/js/app.js" defer></script>
+  <link rel="icon" type="image/png" href="/static/favicon.png?v={{appVersion}}">
+  <link rel="stylesheet" href="/static/css/app.css?v={{appVersion}}">
+  <script src="/static/js/app.js?v={{appVersion}}" defer></script>
 </head>
 <body class="site-body{{if .LoggedIn}} is-logged-in{{end}}">
   <a class="skip-link" href="#main">跳到主要内容</a>
@@ -83,7 +83,7 @@
               <a href="/favorites" class="dropdown-link">我的收藏</a>
               <a href="/upload" class="dropdown-link">上传视频</a>
               {{if .IsAdmin}}<a href="/admin" class="dropdown-link">管理后台</a>{{end}}
-              <form action="/logout" method="post">
+        <form action="/logout" method="post" data-ajax>
                 <input type="hidden" name="_csrf" value="{{.CSRF}}">
                 <button type="submit" class="dropdown-link dropdown-danger">退出登录</button>
               </form>
@@ -138,7 +138,7 @@
 {{define "videoCard"}}
 <article class="video-card" data-video-id="{{.PublicID}}">
   <a class="video-thumb" href="{{.PlayURL}}" aria-label="播放 {{.Title}}">
-    <img src="{{.CoverURLPath}}" alt="{{.Title}} 的封面" loading="lazy">
+            <img src="{{.CoverURLPath}}" alt="{{.Title}} 的封面" loading="lazy" decoding="async">
     <span class="video-category">{{.Category}}</span>
     <span class="video-play-badge">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5.5v13l11-6.5L7 5.5Z"/></svg>

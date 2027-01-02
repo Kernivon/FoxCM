@@ -154,6 +154,57 @@
     }
   }
 
+  async function submitAjaxForm(form) {
+    if (form.dataset.ajaxBusy === 'true') return;
+    const method = (form.dataset.ajaxMethod || form.getAttribute('method') || 'GET').toUpperCase();
+    const action = form.getAttribute('action') || window.location.href;
+    const button = form.querySelector('[type="submit"], [data-submit-button]');
+    const originalLabel = button ? button.textContent : '';
+    let leaving = false;
+    form.dataset.ajaxBusy = 'true';
+    form.setAttribute('aria-busy', 'true');
+    setLoading(form, true);
+    if (button) {
+      button.disabled = true;
+      if (!button.matches('[data-submit-button]')) button.textContent = '处理中…';
+    }
+    try {
+      const body = method === 'GET' || method === 'HEAD' ? null : new FormData(form);
+      const data = await api(action, { method, body });
+      if (Array.isArray(data.warnings)) {
+        data.warnings.forEach((warning) => toast(warning, 'info', 6000));
+      }
+      toast(data.message || '操作成功', 'success');
+      const target = data.redirect || data.profile_url;
+      if (target) {
+        leaving = true;
+        window.setTimeout(() => window.location.assign(target), 320);
+        return;
+      }
+      form.dispatchEvent(new CustomEvent('foxcm:ajax-success', { bubbles: true, detail: data }));
+    } catch (error) {
+      if (error.status === 401) {
+        leaving = true;
+        toast('登录已过期，正在前往登录页…', 'error');
+        const next = window.location.pathname + window.location.search;
+        window.setTimeout(() => window.location.assign(`/login?next=${encodeURIComponent(next)}`), 600);
+        return;
+      }
+      toast(error.message || '操作失败，请稍后再试', 'error');
+      form.dispatchEvent(new CustomEvent('foxcm:ajax-error', { bubbles: true, detail: error }));
+    } finally {
+      if (!leaving) {
+        form.dataset.ajaxBusy = 'false';
+        form.removeAttribute('aria-busy');
+        setLoading(form, false);
+        if (button) {
+          button.disabled = false;
+          if (!button.matches('[data-submit-button]')) button.textContent = originalLabel;
+        }
+      }
+    }
+  }
+
   // Theme -------------------------------------------------------------------
   try {
     const root = document.documentElement;
@@ -278,6 +329,14 @@
     const form = event.target instanceof Element ? event.target.closest('form[data-confirm]') : null;
     if (!form) return;
     if (!window.confirm(form.dataset.confirm || '确定执行此操作吗？')) event.preventDefault();
+  });
+
+  document.addEventListener('submit', (event) => {
+    if (event.defaultPrevented) return;
+    const form = event.target instanceof Element ? event.target.closest('form[data-ajax]') : null;
+    if (!form) return;
+    event.preventDefault();
+    submitAjaxForm(form);
   });
 
   // Share dialog -------------------------------------------------------------
@@ -895,8 +954,27 @@
     });
   }
 
-  // Shared page helpers for independent player widgets such as danmaku.
-  window.FoxCMUI = { api, toast };
+  // Shared AJAX helpers. All interactive features reuse this single client so
+  // CSRF headers, credentials and JSON error handling stay consistent.
+  function requestBody(body) {
+    if (body instanceof FormData || typeof body === 'string') return body;
+    return JSON.stringify(body == null ? {} : body);
+  }
+  const FoxCM = {
+    request: api,
+    get: (url, options = {}) => api(url, { ...options, method: 'GET' }),
+    post: (url, body, options = {}) => api(url, { ...options, method: 'POST', body: requestBody(body) }),
+    put: (url, body, options = {}) => api(url, { ...options, method: 'PUT', body: requestBody(body) }),
+    delete: (url, options = {}) => api(url, { ...options, method: 'DELETE' }),
+    submitForm: submitAjaxForm,
+    toast,
+    formDataToObject(form) {
+      return Object.fromEntries(new FormData(form).entries());
+    },
+  };
+  window.FoxCM = FoxCM;
+  // Kept for third-party/older widgets such as the danmaku controller.
+  window.FoxCMUI = FoxCM;
 
   // Admin console -----------------------------------------------------------
   const adminRoot = document.getElementById('admin-app');
