@@ -140,18 +140,18 @@ func (a *App) handleOEmbed(c *gin.Context) {
 	}
 	origin := requestOrigin(c)
 	payload := gin.H{
-		"type":          "video",
-		"version":       "1.0",
-		"provider_name": a.store.Config().Title,
-		"provider_url":  origin + "/",
-		"title":         video.Title,
-		"author_name":   video.Uploader,
-		"author_url":    origin + "/user/" + url.PathEscape(video.UserID),
-		"thumbnail_url": origin + video.CoverURLPath(),
+		"type":             "video",
+		"version":          "1.0",
+		"provider_name":    a.store.Config().Title,
+		"provider_url":     origin + "/",
+		"title":            video.Title,
+		"author_name":      video.Uploader,
+		"author_url":       origin + "/user/" + url.PathEscape(video.UserID),
+		"thumbnail_url":    origin + video.CoverURLPath(),
 		"thumbnail_width":  video.Width,
 		"thumbnail_height": video.Height,
-		"width":             video.Width,
-		"height":            video.Height,
+		"width":            video.Width,
+		"height":           video.Height,
 	}
 	if video.Width == 0 || video.Height == 0 {
 		payload["width"] = 1280

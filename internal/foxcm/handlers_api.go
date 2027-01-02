@@ -58,9 +58,9 @@ func (a *App) handleAPIToggleVideoFavorite(c *gin.Context) {
 }
 
 type commentPayload struct {
-	Text    string `json:"comment_text"`
-	TextAlt string `json:"text"`
-	ParentID int   `json:"parent_id"`
+	Text     string `json:"comment_text"`
+	TextAlt  string `json:"text"`
+	ParentID int    `json:"parent_id"`
 }
 
 func (a *App) handleAPIAddComment(c *gin.Context) {

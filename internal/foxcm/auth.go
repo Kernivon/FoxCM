@@ -121,8 +121,8 @@ func (s *sessionStore) Get(id string) (Session, bool) {
 		return Session{}, false
 	}
 	var (
-		sess                         Session
-		oauthExpires, expiresAt      int64
+		sess                    Session
+		oauthExpires, expiresAt int64
 	)
 	err := s.db.QueryRow(`SELECT id, user_id, csrf_token, access_token, refresh_token,
 		pending_2fa, oauth_state, oauth_verifier, oauth_next, oauth_expires, expires_at
