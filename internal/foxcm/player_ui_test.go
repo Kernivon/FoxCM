@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// TestPlayPagePlayerAndDanmakuControls guards the responsive player and
-// danmaku customisation UI: related card spacing, no mobile mini-player,
-// fullscreen composer inside the player and persisted danmaku size/area.
 func TestPlayPagePlayerAndDanmakuControls(t *testing.T) {
 	cdifit := newFakeCdifit(t)
 	site := newTestSite(t, cdifit, nil)
@@ -25,15 +22,26 @@ func TestPlayPagePlayerAndDanmakuControls(t *testing.T) {
 		t.Fatalf("play status: %d", resp.StatusCode)
 	}
 	for _, marker := range []string{
-		`id="danmaku-settings-toggle"`,
-		`id="danmaku-settings"`,
-		`id="danmaku-size" min="12" max="48"`,
-		`id="danmaku-area" min="30" max="100"`,
-		`id="danmaku-settings-reset"`,
+		`/static/vendor/artplayer/artplayer-plugin-danmuku.js`,
+		`/static/js/danmaku.js`,
+		`id="video-player"`,
+		`id="danmaku-dock"`,
 	} {
 		if !strings.Contains(body, marker) {
-			t.Fatalf("play page is missing danmaku control %q", marker)
+			t.Fatalf("play page is missing %q", marker)
 		}
+	}
+	if strings.Contains(body, `id="danmaku-bar"`) {
+		t.Fatalf("play page still renders the legacy danmaku bar")
+	}
+
+	vendorPath := "../../static/vendor/artplayer/artplayer-plugin-danmuku.js"
+	info, err := os.Stat(vendorPath)
+	if err != nil {
+		t.Fatalf("stat danmuku plugin: %v", err)
+	}
+	if info.Size() == 0 {
+		t.Fatalf("danmuku plugin bundle is empty")
 	}
 
 	playerJS, err := os.ReadFile("../../static/js/player.js")
@@ -47,6 +55,17 @@ func TestPlayPagePlayerAndDanmakuControls(t *testing.T) {
 	if !strings.Contains(pjs, "fullscreen: !compact") || !strings.Contains(pjs, "fullscreenWeb: true") {
 		t.Fatalf("player.js should use web-fullscreen on phones and keep native fullscreen on desktop")
 	}
+	for _, marker := range []string{
+		"artplayerPluginDanmuku",
+		"plugins: danmakuPlugins",
+		"beforeEmit",
+		"mount: danmakuDock",
+		"foxcm:danmaku-config",
+	} {
+		if !strings.Contains(pjs, marker) {
+			t.Fatalf("player.js is missing danmaku plugin wiring %q", marker)
+		}
+	}
 
 	danmakuJS, err := os.ReadFile("../../static/js/danmaku.js")
 	if err != nil {
@@ -54,14 +73,14 @@ func TestPlayPagePlayerAndDanmakuControls(t *testing.T) {
 	}
 	djs := string(danmakuJS)
 	for _, marker := range []string{
-		"foxcm-danmaku-font-size",
-		"foxcm-danmaku-area",
-		"is-player-overlay",
-		"syncFullscreenLayout",
-		"--dm-font-size",
+		"artplayerPluginDanmuku",
+		"FoxCMDmSend",
+		"danmaku_delete",
+		"plugin.load()",
+		"EventSource",
 	} {
 		if !strings.Contains(djs, marker) {
-			t.Fatalf("danmaku.js is missing fullscreen/settings support %q", marker)
+			t.Fatalf("danmaku.js is missing server bridge support %q", marker)
 		}
 	}
 
@@ -72,12 +91,15 @@ func TestPlayPagePlayerAndDanmakuControls(t *testing.T) {
 	style := string(css)
 	for _, marker := range []string{
 		".related-card { display: flex; flex-direction: column; gap: 10px; padding: 18px; }",
-		"height: var(--dm-area, 72%);",
-		"font-size: var(--dm-font-size, 16px);",
-		".danmaku-bar.is-player-overlay",
+		".art-video-player .art-bottom { z-index: 35; }",
+		".danmaku-dock:empty { display: none; }",
+		".art-video-player.art-fullscreen-web .artplayer-plugin-danmuku .apd-emitter",
 	} {
 		if !strings.Contains(style, marker) {
 			t.Fatalf("CSS is missing player/danmaku rule %q", marker)
 		}
+	}
+	if strings.Contains(style, ".danmaku-bar") || strings.Contains(style, ".danmaku-layer") {
+		t.Fatalf("CSS still carries the legacy danmaku layer/composer rules")
 	}
 }

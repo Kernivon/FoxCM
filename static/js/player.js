@@ -21,14 +21,71 @@
   const fallbackUrl = container.dataset.fallbackUrl || '';
   const brand = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim();
   const compact = window.matchMedia('(max-width: 600px)').matches;
+  const loggedIn = document.body.classList.contains('is-logged-in');
   let usingFallback = false;
+
+  // ---- Remembered playback preferences --------------------------------------
+  const prefsKey = 'foxcm:player-prefs';
+  const readPrefs = () => {
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(prefsKey) || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  };
+  const storedPrefs = readPrefs();
+  const storedVolume = Number(storedPrefs.volume);
+  const storedRate = Number(storedPrefs.rate);
+  const allowedRates = [0.5, 0.75, 1, 1.25, 1.5, 2];
+  const initialVolume = Number.isFinite(storedVolume) ? Math.min(1, Math.max(0, storedVolume)) : 0.8;
+  const initialRate = allowedRates.indexOf(storedRate) >= 0 ? storedRate : 1;
+
+  // ---- Danmaku plugin options ------------------------------------------------
+  // artplayer-plugin-danmuku owns the danmaku layer, the composer and its
+  // settings panel; danmaku.js only bridges it to the FoxCM API. The plugin
+  // saves its own config through danmaku.js, so restore it here on load.
+  const danmakuPrefsKey = 'foxcm:danmaku-config';
+  const readDanmakuPrefs = () => {
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(danmakuPrefsKey) || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  };
+  const clampDanmakuNumber = (value, fallback, min, max) => {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.min(max, Math.max(min, number));
+  };
+  const danmakuPrefs = readDanmakuPrefs();
+  const danmakuDock = document.getElementById('danmaku-dock');
+  const danmakuPlugins = window.artplayerPluginDanmuku ? [
+    window.artplayerPluginDanmuku({
+      danmuku: [],
+      theme: 'light',
+      maxLength: 80,
+      emitter: true,
+      mount: danmakuDock || undefined,
+      modes: [0, 1],
+      COLOR: ['#ffffff', '#ffd166', '#ff7a85', '#4ecdc4', '#a78bfa', '#7dd3fc'],
+      visible: danmakuPrefs.visible !== false,
+      fontSize: clampDanmakuNumber(danmakuPrefs.fontSize, 25, 12, 48),
+      opacity: clampDanmakuNumber(danmakuPrefs.opacity, 1, 0.1, 1),
+      speed: clampDanmakuNumber(danmakuPrefs.speed, 5, 1, 10),
+      margin: Array.isArray(danmakuPrefs.margin) ? danmakuPrefs.margin : [10, '25%'],
+      beforeEmit: (item) => (typeof window.FoxCMDmSend === 'function' ? window.FoxCMDmSend(item) : false),
+    }),
+  ] : [];
 
   const art = new window.Artplayer({
     container,
     url: playUrl || fallbackUrl,
     poster: container.dataset.poster || '',
     title: container.dataset.title || '',
-    volume: 0.8,
+    volume: initialVolume,
+    muted: Boolean(storedPrefs.muted),
     autoplay: false,
     pip: !compact,
     autoSize: false,
@@ -41,10 +98,6 @@
     flip: !compact,
     playbackRate: true,
     aspectRatio: !compact,
-    // On phones use ArtPlayer's web-fullscreen so the danmaku overlay, the
-    // composer and the custom layout stay inside the fullscreen surface.
-    // Native fullscreen on small screens hands the picture to the system video
-    // player, which cannot render our HTML overlay at all.
     fullscreen: !compact,
     fullscreenWeb: true,
     miniProgressBar: true,
@@ -53,11 +106,59 @@
     theme: brand || '#1f5c8a',
     lang: 'zh-cn',
     moreVideoAttr: { playsinline: true },
+    plugins: danmakuPlugins,
   });
 
   // Shared with the danmaku layer and future player extensions on this page.
   window.FoxCMPlayer = art;
+  if (initialRate !== 1) {
+    try { art.playbackRate = initialRate; } catch (_) { /* keep provider default */ }
+  }
   window.dispatchEvent(new CustomEvent('foxcm:player-ready', { detail: { art } }));
+
+  let prefsTimer = 0;
+  const savePrefs = () => {
+    if (prefsTimer) return;
+    prefsTimer = window.setTimeout(() => {
+      prefsTimer = 0;
+      try {
+        window.localStorage.setItem(prefsKey, JSON.stringify({
+          volume: Math.round(Number(art.volume || 0) * 100) / 100,
+          muted: Boolean(art.muted),
+          rate: Number(art.playbackRate || 1),
+        }));
+      } catch (_) { /* private mode may block storage */ }
+    }, 400);
+  };
+  art.on('video:volumechange', savePrefs);
+  art.on('video:ratechange', savePrefs);
+
+  // ---- Keyboard shortcuts: J / L seek, M mute -------------------------------
+  const isTypingTarget = (target) => {
+    const element = target instanceof Element ? target : null;
+    if (!element) return false;
+    return Boolean(element.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
+  };
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isTypingTarget(event.target) || isTypingTarget(document.activeElement)) return;
+    const key = String(event.key || '').toLowerCase();
+    if (key === 'm') {
+      art.muted = !art.muted;
+      savePrefs();
+      notify(art.muted ? '已静音' : '已取消静音');
+      event.preventDefault();
+      return;
+    }
+    const delta = key === 'j' ? -10 : key === 'l' ? 10 : 0;
+    if (!delta) return;
+    const duration = Number(art.duration);
+    const position = Number(art.currentTime);
+    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(position)) return;
+    art.currentTime = Math.min(Math.max(0, position + delta), duration);
+    notify(delta < 0 ? '快退 10 秒' : '快进 10 秒');
+    event.preventDefault();
+  });
 
   const switchToFallback = () => {
     if (usingFallback || !fallbackUrl) return;
@@ -86,12 +187,14 @@
   const historyKey = container.dataset.video || '';
   const csrfMeta = document.querySelector('meta[name="csrf-token"]');
   const csrfToken = csrfMeta ? csrfMeta.getAttribute('content') || '' : '';
-  if (historyKey) {
-    const saveHistory = (keepalive) => {
-      const duration = Number(art.duration);
-      const position = Number(art.currentTime);
-      if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(position) || position < 0) return;
-      fetch('/api/videos/' + encodeURIComponent(historyKey) + '/history', {
+  const historyURL = historyKey && loggedIn ? '/api/videos/' + encodeURIComponent(historyKey) + '/history' : '';
+  let flushHistory = () => {};
+
+  if (historyURL) {
+    let lastSentAt = 0;
+    let lastSentPosition = -1;
+    const postHistory = (position, duration, keepalive) => {
+      fetch(historyURL, {
         method: 'POST',
         credentials: 'same-origin',
         keepalive: Boolean(keepalive),
@@ -104,19 +207,38 @@
         body: JSON.stringify({ position_sec: position, duration_sec: duration }),
       }).catch(() => { /* progress saving is best-effort */ });
     };
-    let lastSaved = 0;
-    art.on('video:timeupdate', () => {
+    const readProgress = () => {
+      const duration = Number(art.duration);
+      const position = Number(art.currentTime);
+      if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(position) || position < 0) return null;
+      return { duration, position };
+    };
+    // Coalesced save: frequent timeupdate reports collapse into at most one
+    // request per window, and identical positions are skipped entirely.
+    const saveHistory = (force) => {
+      const progress = readProgress();
+      if (!progress) return;
       const now = Date.now();
-      if (now - lastSaved > 8000) {
-        lastSaved = now;
-        saveHistory(false);
+      if (!force) {
+        if (now - lastSentAt < 8000) return;
+        if (Math.abs(progress.position - lastSentPosition) < 3) {
+          lastSentAt = now;
+          return;
+        }
       }
-    });
+      lastSentAt = now;
+      lastSentPosition = progress.position;
+      postHistory(progress.position, progress.duration, Boolean(force));
+    };
+    flushHistory = () => saveHistory(true);
+
+    art.on('video:timeupdate', () => saveHistory(false));
     art.on('video:pause', () => saveHistory(false));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') saveHistory(true);
     });
-    fetch('/api/videos/' + encodeURIComponent(historyKey) + '/history', {
+
+    fetch(historyURL, {
       credentials: 'same-origin',
       headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
     }).then((resp) => {
@@ -129,40 +251,28 @@
       if (!Number.isFinite(savedPosition) || savedPosition <= 5) return;
       if (savedDuration > 0 && savedPosition >= savedDuration - 5) return;
       const applyResume = () => {
+        // Never fight the viewer: skip when playback already moved on while the
+        // history request was in flight.
+        const current = Number(art.currentTime);
+        if (Number.isFinite(current) && current > 1) return;
         try {
           art.currentTime = savedPosition;
+          lastSentPosition = savedPosition;
           notify('已从上次观看的位置继续播放', 'info');
         } catch (_) { /* ignore resume failure */ }
       };
-      if (art.duration > 0) applyResume();
+      if (Number(art.duration) > 0) applyResume();
       else art.once('video:loadedmetadata', applyResume);
     }).catch(() => { /* anonymous viewers simply do not resume */ });
   }
 
-  window.addEventListener('pagehide', () => {
-    if (historyKey) {
-      const duration = Number(art.duration);
-      const position = Number(art.currentTime);
-      if (Number.isFinite(duration) && duration > 0 && Number.isFinite(position) && position >= 0) {
-        try {
-          const payload = JSON.stringify({ position_sec: position, duration_sec: duration });
-          if (navigator.sendBeacon) {
-            const blob = new Blob([payload], { type: 'application/json' });
-            // sendBeacon cannot set headers; fall back to keepalive fetch below when CSRF is required.
-            if (!csrfToken) navigator.sendBeacon('/api/videos/' + encodeURIComponent(historyKey) + '/history', blob);
-          }
-          if (csrfToken) {
-            fetch('/api/videos/' + encodeURIComponent(historyKey) + '/history', {
-              method: 'POST',
-              credentials: 'same-origin',
-              keepalive: true,
-              headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
-              body: payload,
-            }).catch(() => {});
-          }
-        } catch (_) { /* ignore */ }
-      }
-    }
+  let destroyed = false;
+  window.addEventListener('pagehide', (event) => {
+    flushHistory();
+    // A page restored from the back/forward cache keeps its player; destroying
+    // it there would leave a blank video when the viewer navigates back.
+    if (event.persisted || destroyed) return;
+    destroyed = true;
     try { art.destroy(false); } catch (_) { /* ignore teardown */ }
-  }, { once: true });
+  });
 })();
