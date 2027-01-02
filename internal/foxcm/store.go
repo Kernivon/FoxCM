@@ -1,4 +1,4 @@
-package main
+package foxcm
 
 import (
 	"encoding/json"

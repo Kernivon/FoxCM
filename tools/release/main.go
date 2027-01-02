@@ -103,7 +103,7 @@ func run(root, out, version string) error {
 		if err := copyStatic(filepath.Join(absoluteRoot, "static"), filepath.Join(stage, "static")); err != nil {
 			return err
 		}
-		if err := copyTree(filepath.Join(absoluteRoot, "templates"), filepath.Join(stage, "templates")); err != nil {
+		if err := copyTree(filepath.Join(absoluteRoot, "internal", "foxcm", "templates"), filepath.Join(stage, "templates")); err != nil {
 			return err
 		}
 
@@ -134,7 +134,7 @@ func run(root, out, version string) error {
 
 func buildBinary(root, output, version string, item target) error {
 	args := []string{"build", "-trimpath", "-buildvcs=false",
-		"-ldflags", fmt.Sprintf("-s -w -X main.Version=%s", version), "-o", output, "."}
+		"-ldflags", fmt.Sprintf("-s -w -X foxcm/internal/foxcm.Version=%s", version), "-o", output, "./cmd/foxcm"}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	cmd.Env = buildEnv(item)

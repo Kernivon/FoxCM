@@ -1,4 +1,4 @@
-package main
+package foxcm
 
 import (
 	"crypto/rand"
@@ -42,7 +42,8 @@ type AppConfig struct {
 // Keys already present in the process environment are never overwritten by a
 // config file. When a config file is loaded, relative paths resolve from that
 // file's directory, so the packaged build can be started from any directory.
-func loadAppConfig() (AppConfig, error) {
+// LoadAppConfig 按环境变量、配置文件与默认值合并应用配置。
+func LoadAppConfig() (AppConfig, error) {
 	if err := applyConfigFile(); err != nil {
 		return AppConfig{}, err
 	}

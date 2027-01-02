@@ -1,4 +1,4 @@
-package main
+package foxcm
 
 import (
 	"net/http"
@@ -124,7 +124,7 @@ func TestVideoListAnchorsAndMobileGrid(t *testing.T) {
 		t.Fatalf("search form does not return to the results list")
 	}
 
-	css, err := os.ReadFile("static/css/app.css")
+	css, err := os.ReadFile("../../static/css/app.css")
 	if err != nil {
 		t.Fatalf("read CSS: %v", err)
 	}

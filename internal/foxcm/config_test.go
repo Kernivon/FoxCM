@@ -1,4 +1,4 @@
-package main
+package foxcm
 
 import (
 	"os"
@@ -100,7 +100,7 @@ func TestLoadAppConfigReadsConfigFileAndHonorsEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := loadAppConfig()
+	cfg, err := LoadAppConfig()
 	if err != nil {
 		t.Fatalf("loadAppConfig: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestLoadAppConfigMissingExplicitFile(t *testing.T) {
 			_ = os.Unsetenv("FOXCM_CONFIG")
 		}
 	})
-	if _, err := loadAppConfig(); err == nil || !strings.Contains(err.Error(), "读取配置文件") {
+	if _, err := LoadAppConfig(); err == nil || !strings.Contains(err.Error(), "读取配置文件") {
 		t.Fatalf("loadAppConfig error = %v, want config read error", err)
 	}
 }

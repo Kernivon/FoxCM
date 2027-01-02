@@ -1,4 +1,4 @@
-package main
+package foxcm
 
 import (
 	"bytes"
@@ -405,11 +405,11 @@ func newTestSite(t *testing.T, cdifit *fakeCdifit, configure func(*AppConfig)) *
 	if configure != nil {
 		configure(&cfg)
 	}
-	app, err := newApp(cfg)
+	app, err := NewApp(cfg)
 	if err != nil {
 		t.Fatalf("newApp: %v", err)
 	}
-	srv := httptest.NewServer(app.router())
+	srv := httptest.NewServer(app.Router())
 	t.Cleanup(srv.Close)
 	return &testSite{t: t, app: app, server: srv}
 }
@@ -826,7 +826,7 @@ func TestPagesRenderWithUnifiedAssets(t *testing.T) {
 	cdifit := newFakeCdifit(t)
 	site := newTestSite(t, cdifit, nil)
 	for _, rel := range []string{"css/app.css", "js/app.js"} {
-		data, err := os.ReadFile(filepath.Join("static", filepath.FromSlash(rel)))
+		data, err := os.ReadFile(filepath.Join("..", "..", "static", filepath.FromSlash(rel)))
 		if err != nil {
 			t.Fatalf("read repository static asset %s: %v", rel, err)
 		}

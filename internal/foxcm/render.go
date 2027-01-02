@@ -1,4 +1,4 @@
-package main
+package foxcm
 
 import (
 	"embed"
@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -48,10 +49,13 @@ func newViewRenderer(templateDir string) (*ViewRenderer, error) {
 	r := &ViewRenderer{pages: map[string]*template.Template{}}
 	// Prefer the on-disk templates (so deployments can customise them) and
 	// fall back to the embedded copies when the directory is unavailable.
-	useDisk := templateDir != ""
+	useDisk := false
 	layoutPath := ""
-	if useDisk {
+	if templateDir != "" {
 		layoutPath = filepath.Join(templateDir, "base.html")
+		if info, err := os.Stat(layoutPath); err == nil && !info.IsDir() {
+			useDisk = true
+		}
 	}
 	for _, page := range pageFiles {
 		var t *template.Template

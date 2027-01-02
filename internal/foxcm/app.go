@@ -1,21 +1,17 @@
-package main
+package foxcm
 
 import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"flag"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -49,7 +45,8 @@ const (
 	loginAttemptSpan = 10 * time.Minute
 )
 
-func newApp(cfg AppConfig) (*App, error) {
+// NewApp 初始化应用的数据存储、页面模板、会话与媒体处理能力。
+func NewApp(cfg AppConfig) (*App, error) {
 	if strings.TrimSpace(cfg.UploadDir) == "" {
 		cfg.UploadDir = filepath.Join(cfg.DataDir, "upload-staging")
 	}
@@ -85,52 +82,8 @@ func newApp(cfg AppConfig) (*App, error) {
 	return app, nil
 }
 
-func main() {
-	showVersion := flag.Bool("version", false, "print FoxCM version and exit")
-	flag.Parse()
-	if *showVersion {
-		fmt.Printf("FoxCM %s\n", Version)
-		return
-	}
-	cfg, err := loadAppConfig()
-	if err != nil {
-		log.Fatalf("FoxCM 配置加载失败: %v", err)
-	}
-	app, err := newApp(cfg)
-	if err != nil {
-		log.Fatalf("FoxCM 启动失败: %v", err)
-	}
-	gin.SetMode(gin.ReleaseMode)
-	engine := app.router()
-	server := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           engine,
-		ReadHeaderTimeout: 15 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-
-	go func() {
-		listenURL := cfg.Addr
-		if strings.HasPrefix(listenURL, ":") {
-			listenURL = "localhost" + listenURL
-		}
-		log.Printf("FoxCM %s 已启动: http://%s", Version, listenURL)
-		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("服务运行失败: %v", err)
-		}
-	}()
-
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := server.Shutdown(ctx); err != nil {
-		log.Printf("服务关闭异常: %v", err)
-	}
-}
-
-func (a *App) router() *gin.Engine {
+// Router 构建包含安全中间件、页面与 API 的 HTTP 路由。
+func (a *App) Router() *gin.Engine {
 	r := gin.New()
 	_ = r.SetTrustedProxies(nil)
 	r.Use(gin.Logger(), gin.Recovery())
