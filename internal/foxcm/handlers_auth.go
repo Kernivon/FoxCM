@@ -164,9 +164,15 @@ func (a *App) handleLogout(c *gin.Context) {
 		a.setSessionCookie(c, fresh.ID)
 		c.Set("session", fresh)
 		c.Set("sessionID", fresh.ID)
-		a.flash(c, "info", "你已安全退出登录")
 	}
 	delete(c.Keys, "currentUser")
+	if wantsJSON(c) {
+		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "你已安全退出登录", "redirect": "/login"})
+		return
+	}
+	if err == nil {
+		a.flash(c, "info", "你已安全退出登录")
+	}
 	c.Redirect(http.StatusSeeOther, "/login")
 }
 

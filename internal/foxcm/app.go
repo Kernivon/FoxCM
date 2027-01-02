@@ -102,6 +102,7 @@ func (a *App) Router() *gin.Engine {
 	r.Use(a.sessionMiddleware())
 	r.Use(a.csrfMiddleware())
 	r.Use(a.multipartCleanup())
+	r.Use(a.staticAssetCacheHeaders())
 	r.HTMLRender = a.renderer
 
 	r.Static("/static", a.cfg.StaticDir)
@@ -170,6 +171,22 @@ func (a *App) Router() *gin.Engine {
 
 	r.NoRoute(a.handleNotFound)
 	return r
+}
+
+// staticAssetCacheHeaders keeps unversioned URLs fresh while allowing the
+// versioned URLs rendered into every page to be cached aggressively.
+func (a *App) staticAssetCacheHeaders() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+		if strings.HasPrefix(path, "/static/") || path == "/favicon.ico" {
+			if c.Query("v") == Version {
+				c.Header("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				c.Header("Cache-Control", "no-cache, must-revalidate")
+			}
+		}
+		c.Next()
+	}
 }
 
 // ---- Middleware ----
@@ -263,12 +280,19 @@ func (a *App) csrfMiddleware() gin.HandlerFunc {
 }
 
 func (a *App) forbidCSRF(c *gin.Context) {
-	if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+	if strings.HasPrefix(c.Request.URL.Path, "/api/") || wantsJSON(c) {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "页面已过期，请刷新后重试"})
 		return
 	}
 	c.AbortWithStatus(http.StatusForbidden)
 	_, _ = c.Writer.WriteString("请求校验失败，请刷新页面后重试")
+}
+
+// wantsJSON reports whether the caller expects an API-style JSON response.
+// It lets ordinary page forms opt into AJAX without adding a second endpoint.
+func wantsJSON(c *gin.Context) bool {
+	accept := strings.ToLower(c.GetHeader("Accept"))
+	return strings.Contains(accept, "application/json") || strings.EqualFold(c.GetHeader("X-Requested-With"), "XMLHttpRequest")
 }
 
 func (a *App) multipartCleanup() gin.HandlerFunc {
@@ -286,7 +310,7 @@ func (a *App) requireAuth() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+		if strings.HasPrefix(c.Request.URL.Path, "/api/") || wantsJSON(c) {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "请先登录"})
 			return
 		}
@@ -300,7 +324,7 @@ func (a *App) requireAdmin() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := a.currentUser(c)
 		if !ok {
-			if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+			if strings.HasPrefix(c.Request.URL.Path, "/api/") || wantsJSON(c) {
 				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "请先登录"})
 				return
 			}
