@@ -61,13 +61,15 @@ func (a *App) runBackup() (string, error) {
 	if _, err := os.Stat(dest); err == nil {
 		dest = filepath.Join(a.cfg.BackupDir, "foxcm-"+stamp+"-"+fmt.Sprintf("%06d", now.Nanosecond()/1000)+".db")
 	}
-	if a.store == nil || a.store.db == nil {
+	a.store.mu.RLock()
+	db := a.store.db
+	a.store.mu.RUnlock()
+	if db == nil {
 		return "", fmt.Errorf("数据库尚未初始化")
 	}
-	a.store.mu.RLock()
-	_, err := a.store.db.Exec(`VACUUM INTO ?`, dest)
-	a.store.mu.RUnlock()
-	if err != nil {
+	// VACUUM INTO takes its own read transaction, so the store lock is not held
+	// while the snapshot is written.
+	if _, err := db.Exec(`VACUUM INTO ?`, dest); err != nil {
 		// VACUUM INTO refuses to overwrite an existing file.
 		return "", err
 	}
@@ -125,13 +127,6 @@ func (a *App) handleHealthz(c *gin.Context) {
 	} else if err := a.store.db.Ping(); err != nil {
 		status = http.StatusServiceUnavailable
 		dbStatus = "error"
-	} else {
-		a.store.mu.RLock()
-		for _, v := range a.store.videos {
-			_ = v
-			break
-		}
-		a.store.mu.RUnlock()
 	}
 	dirStatus := "ok"
 	probe, err := os.CreateTemp(a.cfg.DataDir, ".healthz-*")

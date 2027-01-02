@@ -202,13 +202,19 @@ func (a *App) handleManifest(c *gin.Context) {
 }
 
 const serviceWorkerSource = `// FoxCM service worker: caches static assets and visited pages for offline use.
-const CACHE = 'foxcm-v1';
-const STATIC_CACHE = 'foxcm-static-v1';
+const CACHE = '__CACHE__';
+const STATIC_CACHE = '__STATIC_CACHE__';
 self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys
+      .filter((key) => key !== CACHE && key !== STATIC_CACHE)
+      .map((key) => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -245,5 +251,8 @@ func (a *App) handleServiceWorker(c *gin.Context) {
 	c.Header("Content-Type", "application/javascript; charset=utf-8")
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Service-Worker-Allowed", "/")
-	c.String(http.StatusOK, serviceWorkerSource)
+	// Versioned cache names make each release start from a clean cache.
+	source := strings.ReplaceAll(serviceWorkerSource, "__CACHE__", "foxcm-"+Version)
+	source = strings.ReplaceAll(source, "__STATIC_CACHE__", "foxcm-static-"+Version)
+	c.String(http.StatusOK, source)
 }

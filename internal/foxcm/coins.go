@@ -19,6 +19,7 @@ var (
 	errInsufficientCoins = errors.New("狐币不足，先去每日签到领取吧")
 	errAlreadyTipped     = errors.New("你已经为这个视频投过币了")
 	errSelfTip           = errors.New("不能给自己的视频投币")
+	errUploaderMissing   = errors.New("视频作者账号已不存在，暂时无法投币")
 )
 
 const maxCoinAdjustment = 1_000_000
@@ -160,19 +161,19 @@ func (s *Store) TipVideo(filename, userID string) (Video, User, error) {
 		return Video{}, User{}, errInsufficientCoins
 	}
 	up := s.userIndexLocked(video.UserID)
+	if up < 0 {
+		// The uploader account is gone: refuse before charging the tipper so no
+		// coins can disappear into a missing account.
+		return Video{}, User{}, errUploaderMissing
+	}
 	oldVideo := video.Copy()
 	oldTipper := s.users[ui]
-	oldUploader := User{}
-	if up >= 0 {
-		oldUploader = s.users[up]
-	}
+	oldUploader := s.users[up]
 	oldTx := append([]CoinTransaction(nil), s.coinTx...)
 	rollback := func() {
 		s.videos[vi] = oldVideo
 		s.users[ui] = oldTipper
-		if up >= 0 {
-			s.users[up] = oldUploader
-		}
+		s.users[up] = oldUploader
 		s.coinTx = oldTx
 	}
 	video.TippedBy = append(video.TippedBy, userID)
@@ -180,11 +181,9 @@ func (s *Store) TipVideo(filename, userID string) (Video, User, error) {
 	video.UpdatedAt = nowString()
 	s.users[ui].Coins -= cost
 	s.appendCoinTxLocked(s.users[ui], "tip_spend", -cost, "为视频投币", video.PublicID())
-	if up >= 0 {
-		s.users[up].Coins += cost
-		s.appendCoinTxLocked(s.users[up], "tip_income", cost, "视频收到投币", video.PublicID())
-	}
-	if err := s.saveVideosLocked(); err != nil {
+	s.users[up].Coins += cost
+	s.appendCoinTxLocked(s.users[up], "tip_income", cost, "视频收到投币", video.PublicID())
+	if err := s.saveVideoLocked(*video); err != nil {
 		rollback()
 		return Video{}, User{}, err
 	}

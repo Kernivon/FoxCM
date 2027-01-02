@@ -3,6 +3,7 @@ package foxcm
 import (
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -37,6 +38,7 @@ func (a *App) handleAPIDanmaku(c *gin.Context) {
 		apiError(c, http.StatusNotFound, err.Error())
 		return
 	}
+	items = limitDanmaku(items, danmakuLimit(c))
 	video, _ := a.store.GetVideo(c.Param("filename"))
 	viewer, loggedIn := a.currentUser(c)
 	result := make([]gin.H, 0, len(items))
@@ -44,6 +46,45 @@ func (a *App) handleAPIDanmaku(c *gin.Context) {
 		result = append(result, danmakuJSON(item, video, viewer, loggedIn))
 	}
 	c.JSON(http.StatusOK, gin.H{"items": result})
+}
+
+const (
+	defaultDanmakuLimit = 3000
+	maxDanmakuLimit     = 10000
+)
+
+// danmakuLimit reads the optional client cap, defaulting to a bounded page so a
+// popular video cannot answer with an unbounded payload.
+func danmakuLimit(c *gin.Context) int {
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", ""))
+	if err != nil || limit <= 0 {
+		return defaultDanmakuLimit
+	}
+	if limit > maxDanmakuLimit {
+		return maxDanmakuLimit
+	}
+	return limit
+}
+
+// limitDanmaku keeps the newest items (highest ids) while preserving the
+// timeline order the caller received.
+func limitDanmaku(items []Danmaku, limit int) []Danmaku {
+	if limit <= 0 || len(items) <= limit {
+		return items
+	}
+	ids := make([]int64, len(items))
+	for i, item := range items {
+		ids[i] = item.ID
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] > ids[j] })
+	threshold := ids[limit-1]
+	kept := make([]Danmaku, 0, limit)
+	for _, item := range items {
+		if item.ID >= threshold {
+			kept = append(kept, item)
+		}
+	}
+	return kept
 }
 
 func (a *App) handleAPIAddDanmaku(c *gin.Context) {

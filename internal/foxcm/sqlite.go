@@ -246,11 +246,17 @@ func (s *Store) ensureDatabaseLocked() error {
 		return err
 	}
 	path := filepath.Join(s.dataDir, sqliteDatabaseFile)
-	db, err := sql.Open("sqlite", path)
+	// Connection-level PRAGMAs travel in the DSN so every pooled connection
+	// starts with them, not only the first one.
+	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return fmt.Errorf("打开 SQLite 数据库失败: %w", err)
 	}
-	db.SetMaxOpenConns(1)
+	// Writes are serialised by the store mutex; a small pool keeps concurrent
+	// read-only queries (search, admin pages) from queueing behind them.
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
 	for _, pragma := range []string{
 		"PRAGMA busy_timeout = 5000",
 		"PRAGMA journal_mode = WAL",
@@ -394,6 +400,15 @@ func (s *Store) saveVideosLocked() error {
 	return s.saveWithTransactionLocked(s.writeVideosLocked)
 }
 
+// saveVideoLocked persists a single video row together with its like,
+// favourite, tip and search-index rows. Hot counters (plays, likes) use it so
+// they no longer rewrite every video in the library.
+func (s *Store) saveVideoLocked(v Video) error {
+	return s.saveWithTransactionLocked(func(tx *sql.Tx) error {
+		return s.upsertVideoTx(tx, v)
+	})
+}
+
 func (s *Store) saveCommentsLocked() error {
 	return s.saveWithTransactionLocked(s.writeCommentsLocked)
 }
@@ -435,62 +450,130 @@ func (s *Store) writeVideosLocked(tx *sql.Tx) error {
 	if s.videos == nil {
 		s.videos = []Video{}
 	}
-	for _, table := range []string{"video_likes", "video_favorites", "video_tips", "videos"} {
-		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
+	rows, err := tx.Query(`SELECT video_filename FROM videos`)
+	if err != nil {
+		return err
+	}
+	stale := []string{}
+	for rows.Next() {
+		var filename string
+		if err := rows.Scan(&filename); err != nil {
+			rows.Close()
+			return err
+		}
+		stale = append(stale, filename)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	keep := make(map[string]bool, len(s.videos))
+	for i := range s.videos {
+		keep[s.videos[i].VideoFilename] = true
+	}
+	// Rows removed from memory (deleted videos) are dropped before the upserts.
+	for _, filename := range stale {
+		if keep[filename] {
+			continue
+		}
+		if err := deleteVideoTx(tx, filename); err != nil {
 			return err
 		}
 	}
-	videoStmt, err := tx.Prepare(`INSERT INTO videos(
+	for i := range s.videos {
+		if err := s.upsertVideoTx(tx, s.videos[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// upsertVideoTx writes exactly one video: its row, its per-user like /
+// favourite / tip rows and its search index entry.
+func (s *Store) upsertVideoTx(tx *sql.Tx, v Video) error {
+	// A re-keyed video keeps its media filename, so remove the stale row first
+	// to stay inside the unique index on video_filename.
+	if _, err := tx.Exec(`DELETE FROM videos WHERE video_filename = ? AND fcv_id <> ?`,
+		v.VideoFilename, v.FCVID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO videos(
 		fcv_id, uuid, video_filename, cover_filename, title, description, uploader,
 		upload_time, user_id, play_count, like_count, favorite_count, comment_count,
 		views_per_day, video_storage_type, video_url, cover_storage_type, cover_url,
 		video_size, cover_size, created_at, updated_at, category, coin_count,
 		duration_sec, width, height
-	) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-	if err != nil {
+	) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT(fcv_id) DO UPDATE SET
+		uuid = excluded.uuid,
+		video_filename = excluded.video_filename,
+		cover_filename = excluded.cover_filename,
+		title = excluded.title,
+		description = excluded.description,
+		uploader = excluded.uploader,
+		upload_time = excluded.upload_time,
+		user_id = excluded.user_id,
+		play_count = excluded.play_count,
+		like_count = excluded.like_count,
+		favorite_count = excluded.favorite_count,
+		comment_count = excluded.comment_count,
+		views_per_day = excluded.views_per_day,
+		video_storage_type = excluded.video_storage_type,
+		video_url = excluded.video_url,
+		cover_storage_type = excluded.cover_storage_type,
+		cover_url = excluded.cover_url,
+		video_size = excluded.video_size,
+		cover_size = excluded.cover_size,
+		created_at = excluded.created_at,
+		updated_at = excluded.updated_at,
+		category = excluded.category,
+		coin_count = excluded.coin_count,
+		duration_sec = excluded.duration_sec,
+		width = excluded.width,
+		height = excluded.height`,
+		v.FCVID, v.UUID, v.VideoFilename, v.CoverFilename, v.Title,
+		v.Description, v.Uploader, v.UploadTime, v.UserID, v.PlayCount, v.LikeCount,
+		v.FavoriteCount, v.CommentCount, v.ViewsPerDay, v.VideoStorageType, v.VideoURL,
+		v.CoverStorageType, v.CoverURL, v.VideoSize, v.CoverSize, v.CreatedAt,
+		v.UpdatedAt, v.Category, v.CoinCount, v.DurationSec, v.Width, v.Height); err != nil {
 		return err
 	}
-	defer videoStmt.Close()
-	likeStmt, err := tx.Prepare(`INSERT OR IGNORE INTO video_likes(video_filename, user_id) VALUES(?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer likeStmt.Close()
-	favoriteStmt, err := tx.Prepare(`INSERT OR IGNORE INTO video_favorites(video_filename, user_id) VALUES(?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer favoriteStmt.Close()
-	tipStmt, err := tx.Prepare(`INSERT OR IGNORE INTO video_tips(video_filename, user_id) VALUES(?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer tipStmt.Close()
-	for _, v := range s.videos {
-		if _, err := videoStmt.Exec(v.FCVID, v.UUID, v.VideoFilename, v.CoverFilename, v.Title,
-			v.Description, v.Uploader, v.UploadTime, v.UserID, v.PlayCount, v.LikeCount,
-			v.FavoriteCount, v.CommentCount, v.ViewsPerDay, v.VideoStorageType, v.VideoURL,
-			v.CoverStorageType, v.CoverURL, v.VideoSize, v.CoverSize, v.CreatedAt,
-			v.UpdatedAt, v.Category, v.CoinCount, v.DurationSec, v.Width, v.Height); err != nil {
+	for _, table := range []string{"video_likes", "video_favorites", "video_tips"} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE video_filename = ?`, v.VideoFilename); err != nil {
 			return err
 		}
-		for _, userID := range v.LikedBy {
-			if _, err := likeStmt.Exec(v.VideoFilename, userID); err != nil {
-				return err
-			}
-		}
-		for _, userID := range v.FavoritedBy {
-			if _, err := favoriteStmt.Exec(v.VideoFilename, userID); err != nil {
-				return err
-			}
-		}
-		for _, userID := range v.TippedBy {
-			if _, err := tipStmt.Exec(v.VideoFilename, userID); err != nil {
-				return err
-			}
+	}
+	for _, userID := range v.LikedBy {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO video_likes(video_filename, user_id) VALUES(?, ?)`,
+			v.VideoFilename, userID); err != nil {
+			return err
 		}
 	}
-	return s.writeVideoFTSLocked(tx)
+	for _, userID := range v.FavoritedBy {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO video_favorites(video_filename, user_id) VALUES(?, ?)`,
+			v.VideoFilename, userID); err != nil {
+			return err
+		}
+	}
+	for _, userID := range v.TippedBy {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO video_tips(video_filename, user_id) VALUES(?, ?)`,
+			v.VideoFilename, userID); err != nil {
+			return err
+		}
+	}
+	return writeVideoFTSTx(tx, v)
+}
+
+// deleteVideoTx drops a video row and every row that references it.
+func deleteVideoTx(tx *sql.Tx, videoFilename string) error {
+	for _, table := range []string{"video_likes", "video_favorites", "video_tips", "videos"} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE video_filename = ?`, videoFilename); err != nil {
+			return err
+		}
+	}
+	_, _ = tx.Exec(`DELETE FROM videos_fts WHERE video_filename = ?`, videoFilename)
+	return nil
 }
 
 // ftsSpacedText separates CJK characters so that the unicode61 tokenizer can
@@ -558,24 +641,17 @@ func containsCJK(text string) bool {
 	return false
 }
 
-func (s *Store) writeVideoFTSLocked(tx *sql.Tx) error {
-	if _, err := tx.Exec(`DELETE FROM videos_fts`); err != nil {
-		// The table is optional (SQLite build without FTS5); leave LIKE fallback.
+// writeVideoFTSTx refreshes the search index entry of a single video. FTS5 is
+// optional, so failures are ignored and search falls back to LIKE.
+func writeVideoFTSTx(tx *sql.Tx, v Video) error {
+	if _, err := tx.Exec(`DELETE FROM videos_fts WHERE video_filename = ?`, v.VideoFilename); err != nil {
 		return nil
 	}
-	stmt, err := tx.Prepare(`INSERT INTO videos_fts(
+	_, _ = tx.Exec(`INSERT INTO videos_fts(
 		title, description, uploader, category, fcv_id, uuid, video_filename
-	) VALUES(?, ?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		return nil
-	}
-	defer stmt.Close()
-	for _, v := range s.videos {
-		if _, err := stmt.Exec(ftsSpacedText(v.Title), ftsSpacedText(v.Description),
-			ftsSpacedText(v.Uploader), ftsSpacedText(v.Category), v.FCVID, v.UUID, v.VideoFilename); err != nil {
-			return nil
-		}
-	}
+	) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		ftsSpacedText(v.Title), ftsSpacedText(v.Description), ftsSpacedText(v.Uploader),
+		ftsSpacedText(v.Category), v.FCVID, v.UUID, v.VideoFilename)
 	return nil
 }
 

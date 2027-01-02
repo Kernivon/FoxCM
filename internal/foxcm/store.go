@@ -53,17 +53,45 @@ type Store struct {
 	danmaku       map[string][]Danmaku
 	config        SystemConfig
 	coinTx        []CoinTransaction
+	// Monotonic id sources, rebuilt on load so appending a comment or a
+	// danmaku never needs to scan the whole collection.
+	commentSeq map[string]int
+	danmakuSeq int64
 }
 
 func NewStore(dataDir string) *Store {
 	s := &Store{
-		dataDir:  dataDir,
-		comments: map[string][]Comment{},
-		danmaku:  map[string][]Danmaku{},
-		config:   SystemConfig{Title: "FoxCM"},
+		dataDir:    dataDir,
+		comments:   map[string][]Comment{},
+		danmaku:    map[string][]Danmaku{},
+		commentSeq: map[string]int{},
+		config:     SystemConfig{Title: "FoxCM"},
 	}
 	s.config.WebDAV.Root = DefaultWebDAVRoot
 	return s
+}
+
+// initSequencesLocked prepares the id counters from the loaded data.
+func (s *Store) initSequencesLocked() {
+	if s.commentSeq == nil {
+		s.commentSeq = map[string]int{}
+	}
+	for filename, list := range s.comments {
+		maxID := s.commentSeq[filename]
+		for _, c := range list {
+			if c.ID > maxID {
+				maxID = c.ID
+			}
+		}
+		s.commentSeq[filename] = maxID
+	}
+	for _, list := range s.danmaku {
+		for _, item := range list {
+			if item.ID > s.danmakuSeq {
+				s.danmakuSeq = item.ID
+			}
+		}
+	}
 }
 
 // SetCdifitBaseURL sets the public Cdifit origin used to derive avatar URLs.
@@ -103,6 +131,7 @@ func (s *Store) Load() error {
 		if err := s.loadFromDatabaseLocked(); err != nil {
 			return err
 		}
+		s.initSequencesLocked()
 		s.backfillTopicsLocked()
 		return nil
 	}
@@ -136,6 +165,7 @@ func (s *Store) Load() error {
 	if err := s.saveAllLocked(); err != nil {
 		return err
 	}
+	s.initSequencesLocked()
 	s.backfillTopicsLocked()
 	log.Printf("已将旧 JSON 数据迁移到 SQLite 数据库：%s（原 JSON 文件保留为备份）", filepath.Join(s.dataDir, sqliteDatabaseFile))
 	return nil
@@ -762,6 +792,25 @@ func (s *Store) DeleteUser(id string, deleteContent bool, actorID string) (Delet
 	if err := s.saveDanmakuLocked(); err != nil {
 		return result, err
 	}
+	if s.db != nil {
+		// Feature tables live only in SQLite; drop the removed account's rows so
+		// no orphaned playlists, history, notifications or sessions remain.
+		for _, step := range []struct {
+			query string
+			args  []any
+		}{
+			{`DELETE FROM playlist_videos WHERE playlist_id IN (SELECT id FROM playlists WHERE user_id = ?)`, []any{id}},
+			{`DELETE FROM playlists WHERE user_id = ?`, []any{id}},
+			{`DELETE FROM watch_history WHERE user_id = ?`, []any{id}},
+			{`DELETE FROM notifications WHERE user_id = ? OR from_user_id = ?`, []any{id, id}},
+			{`DELETE FROM session_flashes WHERE session_id IN (SELECT id FROM sessions WHERE user_id = ?)`, []any{id}},
+			{`DELETE FROM sessions WHERE user_id = ?`, []any{id}},
+		} {
+			if _, err := s.db.Exec(step.query, step.args...); err != nil {
+				log.Printf("清理用户 %s 的关联数据失败: %v", id, err)
+			}
+		}
+	}
 	return result, nil
 }
 
@@ -963,7 +1012,8 @@ func (s *Store) AddVideo(v Video) error {
 		}
 	}
 	s.videos = append(s.videos, v.Copy())
-	if err := s.saveVideosLocked(); err != nil {
+	if err := s.saveVideoLocked(s.videos[len(s.videos)-1]); err != nil {
+		s.videos = s.videos[:len(s.videos)-1]
 		return err
 	}
 	if err := s.syncVideoTopicsLocked(v); err != nil {
@@ -990,7 +1040,7 @@ func (s *Store) UpdateVideo(filename, title, description, category string) (Vide
 	s.videos[idx].Description = description
 	s.videos[idx].Category = category
 	s.videos[idx].UpdatedAt = nowString()
-	if err := s.saveVideosLocked(); err != nil {
+	if err := s.saveVideoLocked(s.videos[idx]); err != nil {
 		return Video{}, err
 	}
 	if err := s.syncVideoTopicsLocked(s.videos[idx]); err != nil {
@@ -1055,7 +1105,7 @@ func (s *Store) RecordPlay(filename string) (Video, error) {
 	}
 	v.ViewsPerDay = int(float64(v.PlayCount) / days)
 	v.UpdatedAt = nowString()
-	if err := s.saveVideosLocked(); err != nil {
+	if err := s.saveVideoLocked(*v); err != nil {
 		return Video{}, err
 	}
 	return v.Copy(), nil
@@ -1076,14 +1126,14 @@ func (s *Store) ToggleVideoLike(filename string, userID string) (int, bool, erro
 		if v.LikeCount > 0 {
 			v.LikeCount--
 		}
-		if err := s.saveVideosLocked(); err != nil {
+		if err := s.saveVideoLocked(*v); err != nil {
 			return 0, false, err
 		}
 		return v.LikeCount, false, nil
 	}
 	v.LikedBy = append(v.LikedBy, userID)
 	v.LikeCount++
-	if err := s.saveVideosLocked(); err != nil {
+	if err := s.saveVideoLocked(*v); err != nil {
 		return 0, false, err
 	}
 	return v.LikeCount, true, nil
@@ -1102,14 +1152,14 @@ func (s *Store) ToggleVideoFavorite(filename string, userID string) (int, bool, 
 	if existing, favorite := removeString(v.FavoritedBy, userID); favorite {
 		v.FavoritedBy = existing
 		v.FavoriteCount = len(existing)
-		if err := s.saveVideosLocked(); err != nil {
+		if err := s.saveVideoLocked(*v); err != nil {
 			return 0, false, err
 		}
 		return v.FavoriteCount, false, nil
 	}
 	v.FavoritedBy = append(v.FavoritedBy, userID)
 	v.FavoriteCount = len(v.FavoritedBy)
-	if err := s.saveVideosLocked(); err != nil {
+	if err := s.saveVideoLocked(*v); err != nil {
 		return 0, false, err
 	}
 	return v.FavoriteCount, true, nil
@@ -1270,28 +1320,18 @@ func (s *Store) CommentsForVideo(filename string) []Comment {
 		filename = s.videos[idx].VideoFilename
 	}
 	list := s.comments[filename]
+	avatars := make(map[string]string, len(s.users))
+	for _, u := range s.users {
+		avatars[u.ID] = s.avatarURLForUser(u)
+	}
 	out := make([]Comment, len(list))
 	for i, c := range list {
 		out[i] = c.Copy()
 		if c.UserID != "" {
-			for _, u := range s.users {
-				if u.ID == c.UserID {
-					out[i].AvatarURL = s.avatarURLForUser(u)
-					break
-				}
+			if avatar, ok := avatars[c.UserID]; ok {
+				out[i].AvatarURL = avatar
 			}
 		}
-	}
-	return out
-}
-
-func (s *Store) CommentsForVideoByUser(filename string, userID string) []Comment {
-	list := s.CommentsForVideo(filename)
-	out := make([]Comment, len(list))
-	for i, c := range list {
-		c.Likes = 0
-		_ = userID
-		out[i] = c
 	}
 	return out
 }
@@ -1324,14 +1364,9 @@ func (s *Store) AddReplyComment(filename string, user User, text string, parentI
 			return Comment{}, errors.New("回复的评论不存在或已被删除")
 		}
 	}
-	nextID := 0
-	for _, c := range s.comments[filename] {
-		if c.ID > nextID {
-			nextID = c.ID
-		}
-	}
+	nextID := s.commentSeq[filename] + 1
 	c := Comment{
-		ID:        nextID + 1,
+		ID:        nextID,
 		VideoID:   filename,
 		UserID:    user.ID,
 		Username:  user.Username,
@@ -1341,14 +1376,23 @@ func (s *Store) AddReplyComment(filename string, user User, text string, parentI
 		ParentID:  parentID,
 		ReplyTo:   replyTo,
 	}
-	s.comments[filename] = append(s.comments[filename], c)
+	oldList := s.comments[filename]
+	oldVideo := s.videos[idx]
+	s.comments[filename] = append(oldList, c)
+	s.commentSeq[filename] = nextID
 	s.videos[idx].CommentCount = len(s.comments[filename])
-	s.videos[idx].UpdatedAt = nowString()
-	if err := s.saveCommentsLocked(); err != nil {
-		return c, err
-	}
-	if err := s.saveVideosLocked(); err != nil {
-		return c, err
+	s.videos[idx].UpdatedAt = c.CreatedAt
+	// Comments and the denormalised counter are committed together so a failed
+	// write cannot leave a comment without its count.
+	if err := s.saveWithTransactionLocked(func(tx *sql.Tx) error {
+		if err := s.writeCommentsLocked(tx); err != nil {
+			return err
+		}
+		return s.upsertVideoTx(tx, s.videos[idx])
+	}); err != nil {
+		s.comments[filename] = oldList
+		s.videos[idx] = oldVideo
+		return Comment{}, err
 	}
 	s.syncCommentTopicsLocked(filename, c, user)
 	return c, nil
@@ -1390,19 +1434,37 @@ func (s *Store) DeleteComment(filename string, commentID int) (bool, error) {
 		_, _ = s.db.Exec(`DELETE FROM reports WHERE target_type = 'comment' AND video_id = ? AND target_id IN (`+marks+`)`, args...)
 		_, _ = s.db.Exec(`DELETE FROM topic_links WHERE target_type = 'comment' AND video_filename = ? AND target_id IN (`+marks+`)`, args...)
 	}
-	if len(s.comments[filename]) == 0 {
-		delete(s.comments, filename)
-	}
+	videoIdx = -1
 	for i := range s.videos {
 		if s.videos[i].VideoFilename == filename {
-			s.videos[i].CommentCount = len(s.comments[filename])
+			videoIdx = i
 			break
 		}
 	}
-	if err := s.saveCommentsLocked(); err != nil {
+	oldVideo := Video{}
+	if videoIdx >= 0 {
+		oldVideo = s.videos[videoIdx]
+		s.videos[videoIdx].CommentCount = len(kept)
+	}
+	if err := s.saveWithTransactionLocked(func(tx *sql.Tx) error {
+		if err := s.writeCommentsLocked(tx); err != nil {
+			return err
+		}
+		if videoIdx < 0 {
+			return nil
+		}
+		return s.upsertVideoTx(tx, s.videos[videoIdx])
+	}); err != nil {
+		s.comments[filename] = list
+		if videoIdx >= 0 {
+			s.videos[videoIdx] = oldVideo
+		}
 		return false, err
 	}
-	return true, s.saveVideosLocked()
+	if len(kept) == 0 {
+		delete(s.comments, filename)
+	}
+	return true, nil
 }
 
 func (s *Store) ToggleCommentLike(filename string, commentID int, userID string) (Comment, error) {
@@ -1522,8 +1584,13 @@ func (s *Store) Config() SystemConfig {
 func (s *Store) UpdateTitle(title string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	old := s.config.Title
 	s.config.Title = title
-	return s.saveConfigLocked()
+	if err := s.saveConfigLocked(); err != nil {
+		s.config.Title = old
+		return err
+	}
+	return nil
 }
 
 // UpdateWebDAV validates settings, preserves the stored password when the
@@ -1540,8 +1607,13 @@ func (s *Store) UpdateWebDAV(cfg WebDAVConfig) error {
 			return errInvalidWebDAVURL
 		}
 	}
+	old := s.config.WebDAV
 	s.config.WebDAV = cfg
-	return s.saveConfigLocked()
+	if err := s.saveConfigLocked(); err != nil {
+		s.config.WebDAV = old
+		return err
+	}
+	return nil
 }
 
 // UpdateSettings updates the title and the shared WebDAV configuration in one
@@ -1558,9 +1630,14 @@ func (s *Store) UpdateSettings(title string, cfg WebDAVConfig) error {
 			return errInvalidWebDAVURL
 		}
 	}
+	oldTitle, oldWebDAV := s.config.Title, s.config.WebDAV
 	s.config.Title = title
 	s.config.WebDAV = cfg
-	return s.saveConfigLocked()
+	if err := s.saveConfigLocked(); err != nil {
+		s.config.Title, s.config.WebDAV = oldTitle, oldWebDAV
+		return err
+	}
+	return nil
 }
 
 // ---- Validation & pagination helpers ----

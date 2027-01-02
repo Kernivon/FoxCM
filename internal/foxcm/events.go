@@ -4,9 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+// ssePingInterval keeps idle streams alive through proxies and load balancers.
+const ssePingInterval = 25 * time.Second
 
 // eventHub fans out lightweight server-sent events to connected browsers.
 // Slow subscribers are dropped rather than blocking publishers.
@@ -115,18 +119,21 @@ func (a *App) serveSSE(c *gin.Context, topics []string) {
 	flusher.Flush()
 
 	ctx := c.Request.Context()
+	ping := time.NewTicker(ssePingInterval)
+	defer ping.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-ping.C:
+			_, _ = c.Writer.WriteString(": ping\n\n")
+			flusher.Flush()
 		case ev, ok := <-ch:
 			if !ok {
 				return
 			}
 			writeSSEEvent(c.Writer, ev)
 			flusher.Flush()
-		case <-c.Request.Context().Done():
-			return
 		}
 	}
 }
@@ -170,10 +177,15 @@ func (a *App) handleVideoEvents(c *gin.Context) {
 	flusher.Flush()
 
 	ctx := c.Request.Context()
+	ping := time.NewTicker(ssePingInterval)
+	defer ping.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-ping.C:
+			_, _ = c.Writer.WriteString(": ping\n\n")
+			flusher.Flush()
 		case ev, open := <-ch:
 			if !open {
 				return

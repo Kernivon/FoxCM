@@ -15,7 +15,7 @@ func commentJSON(c Comment, viewer User) gin.H {
 		"video_id":          c.VideoID,
 		"user_id":           c.UserID,
 		"username":          c.Username,
-		"text":              c.Text,
+		"comment_text":      c.Text,
 		"created_at":        c.CreatedAt,
 		"likes":             c.Likes,
 		"liked":             c.IsLikedBy(viewer.ID),
@@ -26,7 +26,25 @@ func commentJSON(c Comment, viewer User) gin.H {
 }
 
 func (a *App) handleAPIPlay(c *gin.Context) {
-	video, err := a.store.RecordPlay(c.Param("filename"))
+	video, ok := a.store.GetVideo(c.Param("filename"))
+	if !ok {
+		apiError(c, http.StatusNotFound, errNotFound.Error())
+		return
+	}
+	// Count at most one play per viewer and video per window so refreshes and
+	// retries cannot inflate the counter.
+	key := "session:" + c.GetString("sessionID") + "|" + video.VideoFilename
+	if c.GetString("sessionID") == "" {
+		key = "client:" + clientKey(c, video.VideoFilename)
+	}
+	if !a.plays.allow(key) {
+		c.JSON(http.StatusOK, gin.H{
+			"play_count":    video.PlayCount,
+			"views_per_day": video.ViewsPerDay,
+		})
+		return
+	}
+	video, err := a.store.RecordPlay(video.VideoFilename)
 	if err != nil {
 		apiError(c, http.StatusNotFound, err.Error())
 		return

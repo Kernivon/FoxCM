@@ -100,16 +100,9 @@ func (s *Store) AddDanmaku(filename string, user User, content, color, mode stri
 		timeSec = 86400
 	}
 	videoFilename := s.videos[idx].VideoFilename
-	maxID := int64(0)
-	for _, items := range s.danmaku {
-		for _, item := range items {
-			if item.ID > maxID {
-				maxID = item.ID
-			}
-		}
-	}
+	s.danmakuSeq++
 	item := Danmaku{
-		ID:        maxID + 1,
+		ID:        s.danmakuSeq,
 		VideoID:   videoFilename,
 		UserID:    user.ID,
 		Username:  user.Username,
@@ -119,15 +112,25 @@ func (s *Store) AddDanmaku(filename string, user User, content, color, mode stri
 		TimeSec:   timeSec,
 		CreatedAt: nowString(),
 	}
-	s.danmaku[videoFilename] = append(s.danmaku[videoFilename], item)
+	oldList := s.danmaku[videoFilename]
+	s.danmaku[videoFilename] = append(oldList, item)
 	if err := s.saveDanmakuLocked(); err != nil {
 		// Keep memory consistent with the database when persistence fails.
-		list := s.danmaku[videoFilename]
-		s.danmaku[videoFilename] = list[:len(list)-1]
+		s.danmaku[videoFilename] = oldList
 		return Danmaku{}, err
 	}
 	s.syncDanmakuTopicsLocked(videoFilename, item, user)
 	return item, nil
+}
+
+// withoutDanmakuAt returns a copy of list without the element at index i. The
+// copy keeps the caller's rollback snapshot intact (append on the original
+// slice would overwrite the removed element in place).
+func withoutDanmakuAt(list []Danmaku, i int) []Danmaku {
+	out := make([]Danmaku, 0, len(list)-1)
+	out = append(out, list[:i]...)
+	out = append(out, list[i+1:]...)
+	return out
 }
 
 func (s *Store) DeleteDanmaku(filename string, id int64, actor User) error {
@@ -154,11 +157,11 @@ func (s *Store) DeleteDanmaku(filename string, id int64, actor User) error {
 	if item.UserID != actor.ID && video.UserID != actor.ID && !actor.IsAdmin {
 		return errDanmakuForbidden
 	}
-	updated := append(list[:found], list[found+1:]...)
-	if len(updated) == 0 {
+	remaining := withoutDanmakuAt(list, found)
+	if len(remaining) == 0 {
 		delete(s.danmaku, videoFilename)
 	} else {
-		s.danmaku[videoFilename] = updated
+		s.danmaku[videoFilename] = remaining
 	}
 	if err := s.saveDanmakuLocked(); err != nil {
 		s.danmaku[videoFilename] = list
@@ -199,11 +202,11 @@ func (s *Store) DeleteDanmakuByID(id int64, actor User) error {
 			if !actor.IsAdmin {
 				return errDanmakuForbidden
 			}
-			updated := append(list[:i], list[i+1:]...)
-			if len(updated) == 0 {
+			remaining := withoutDanmakuAt(list, i)
+			if len(remaining) == 0 {
 				delete(s.danmaku, filename)
 			} else {
-				s.danmaku[filename] = updated
+				s.danmaku[filename] = remaining
 			}
 			if err := s.saveDanmakuLocked(); err != nil {
 				s.danmaku[filename] = list

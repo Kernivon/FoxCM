@@ -111,3 +111,38 @@ func (a *App) rateLimit(action string, perMinute, burst float64) gin.HandlerFunc
 		c.Next()
 	}
 }
+
+// playDeduper collapses repeated play reports for the same viewer and video
+// inside a short window, so page refreshes and retries cannot inflate counters.
+type playDeduper struct {
+	mu   sync.Mutex
+	ttl  time.Duration
+	seen map[string]time.Time
+	now  func() time.Time
+}
+
+func newPlayDeduper(ttl time.Duration) *playDeduper {
+	return &playDeduper{ttl: ttl, seen: map[string]time.Time{}, now: time.Now}
+}
+
+// allow records the play and reports whether it should be counted.
+func (d *playDeduper) allow(key string) bool {
+	if d == nil || key == "" {
+		return true
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.now()
+	if len(d.seen) > 20000 {
+		for k, at := range d.seen {
+			if now.Sub(at) > d.ttl {
+				delete(d.seen, k)
+			}
+		}
+	}
+	if at, ok := d.seen[key]; ok && now.Sub(at) < d.ttl {
+		return false
+	}
+	d.seen[key] = now
+	return true
+}

@@ -112,7 +112,6 @@ func (a *App) handlePlay(c *gin.Context) {
 			topComments = append(topComments, comment)
 		}
 	}
-	danmaku, _ := a.store.DanmakuForVideo(filename, 0)
 	playURL := video.MediaURL()
 	fallbackURL := video.MediaURL()
 	if video.VideoStorageType == "webdav" {
@@ -143,7 +142,6 @@ func (a *App) handlePlay(c *gin.Context) {
 		"Comments":          topComments,
 		"Replies":           replies,
 		"CommentTotal":      len(comments),
-		"DanmakuCount":      len(danmaku),
 		"LoggedIn":          logged,
 		"UploaderURL":       uploaderURL,
 		"UploaderAvatarURL": uploaderAvatarURL,
@@ -348,6 +346,14 @@ func (a *App) handleMediaVideo(c *gin.Context) {
 
 func (a *App) handleMediaCover(c *gin.Context) {
 	filename := c.Param("filename")
+	// Local covers are the common case: serve them straight from disk instead of
+	// scanning the whole library first.
+	if safeLocalName(filename) {
+		if info, err := os.Stat(filepath.Join(a.cfg.CoverDir, filename)); err == nil && !info.IsDir() {
+			a.serveLocalMedia(c, a.cfg.CoverDir, filename)
+			return
+		}
+	}
 	for _, v := range a.store.Videos() {
 		if v.CoverFilename == filename {
 			a.serveCoverMedia(c, v)

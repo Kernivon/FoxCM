@@ -67,6 +67,9 @@
         } catch (_) { /* ignore malformed payload */ }
         document.dispatchEvent(new CustomEvent('foxcm:notification'));
       });
+      // Close the stream when the page is hidden so the server does not keep a
+      // dead SSE connection (and its rate-limit slots) for every closed tab.
+      window.addEventListener('pagehide', () => { source.close(); });
     } catch (_) { /* SSE unsupported */ }
   }
 
@@ -182,8 +185,7 @@
       try {
         await api(`/api/playlists/${encodeURIComponent(deleteButton.dataset.playlistId)}`, { method: 'DELETE' });
         toast('播放列表已删除', 'success');
-        const onDetail = document.querySelector('.playlist-detail-page');
-        window.setTimeout(() => { window.location.href = onDetail ? '/playlists' : '/playlists'; }, 250);
+        window.setTimeout(() => { window.location.href = '/playlists'; }, 250);
       } catch (error) {
         deleteButton.disabled = false;
         toast(error.message || '删除失败', 'error');
@@ -210,27 +212,43 @@
   const videoId = playPage ? playPage.dataset.video || '' : '';
   const encodedVideo = videoId ? encodeURIComponent(videoId) : '';
   if (relatedList && videoId) {
-    api(`/api/videos/${encodedVideo}/related`).then((data) => {
-      const items = Array.isArray(data.items) ? data.items : [];
-      if (!items.length) {
-        relatedList.innerHTML = '<p class="related-empty form-hint">暂时没有相关推荐</p>';
-        return;
-      }
-      relatedList.innerHTML = items.map((item) => {
-        const id = item.fcv_id || item.video_filename || '';
-        const href = `/play/${encodeURIComponent(id)}`;
-        const cover = `/media/covers/${encodeURIComponent(item.cover_filename || '')}`;
-        return `<a class="related-item" href="${escapeHtml(href)}">
+    // Defer the request until the sidebar is about to become visible (or the
+    // browser is idle) so it never competes with video start-up.
+    const loadRelated = () => {
+      api(`/api/videos/${encodedVideo}/related`).then((data) => {
+        const items = Array.isArray(data.items) ? data.items : [];
+        if (!items.length) {
+          relatedList.innerHTML = '<p class="related-empty form-hint">暂时没有相关推荐</p>';
+          return;
+        }
+        relatedList.innerHTML = items.map((item) => {
+          const id = item.fcv_id || item.video_filename || '';
+          const href = `/play/${encodeURIComponent(id)}`;
+          const cover = `/media/covers/${encodeURIComponent(item.cover_filename || '')}`;
+          return `<a class="related-item" href="${escapeHtml(href)}">
           <img class="related-thumb" src="${escapeHtml(cover)}" alt="${escapeHtml(item.title || '')} 的封面" loading="lazy">
           <span class="related-info">
             <strong class="related-title">${escapeHtml(item.title || '')}</strong>
             <span class="related-meta">${escapeHtml(item.uploader || '')} · ${Number(item.play_count || 0).toLocaleString('zh-CN')} 次播放</span>
           </span>
         </a>`;
-      }).join('');
-    }).catch(() => {
-      relatedList.innerHTML = '<p class="related-empty form-hint">相关推荐加载失败</p>';
-    });
+        }).join('');
+      }).catch(() => {
+        relatedList.innerHTML = '<p class="related-empty form-hint">相关推荐加载失败</p>';
+      });
+    };
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        loadRelated();
+      }, { rootMargin: '300px' });
+      observer.observe(relatedList);
+    } else if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(loadRelated, { timeout: 2000 });
+    } else {
+      window.setTimeout(loadRelated, 300);
+    }
   }
 
   // ---- Play page: playlist dialog ------------------------------------------
