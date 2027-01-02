@@ -223,15 +223,19 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/') || url.pathname.startsWith('/admin') || url.pathname === '/healthz') return;
   if (url.pathname.startsWith('/static/')) {
-    event.respondWith(caches.open(STATIC_CACHE).then(async (cache) => {
-      const cached = await cache.match(req);
-      if (cached) return cached;
+    // Network-first so a deployment is picked up immediately even when the
+    // release keeps the same version query; the cache stays as an offline
+    // fallback only.
+    event.respondWith((async () => {
+      const cache = await caches.open(STATIC_CACHE);
       try {
         const resp = await fetch(req);
         if (resp && resp.ok) cache.put(req, resp.clone());
         return resp;
-      } catch (err) { return cached || Response.error(); }
-    }));
+      } catch (err) {
+        return (await cache.match(req)) || Response.error();
+      }
+    })());
     return;
   }
   event.respondWith(fetch(req).then((resp) => {
