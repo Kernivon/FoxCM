@@ -155,6 +155,14 @@
   art.on('artplayerPluginDanmuku:show', () => saveConfig({ visible: true }));
   art.on('artplayerPluginDanmuku:hide', () => saveConfig({ visible: false }));
 
+  const syncTheme = () => plugin.config({
+    theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+  });
+  if (typeof window.MutationObserver === 'function') {
+    new window.MutationObserver(syncTheme)
+      .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
+
   // ---- Initial load + live updates -------------------------------------------
   fetchItems()
     .then((items) => applyItems(items))

@@ -64,7 +64,7 @@
   const danmakuPlugins = window.artplayerPluginDanmuku ? [
     window.artplayerPluginDanmuku({
       danmuku: [],
-      theme: 'light',
+      theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
       maxLength: 80,
       emitter: true,
       mount: danmakuDock || undefined,

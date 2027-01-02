@@ -60,6 +60,7 @@ func TestPlayPagePlayerAndDanmakuControls(t *testing.T) {
 		"plugins: danmakuPlugins",
 		"beforeEmit",
 		"mount: danmakuDock",
+		"dataset.theme",
 		"foxcm:danmaku-config",
 	} {
 		if !strings.Contains(pjs, marker) {
@@ -78,6 +79,7 @@ func TestPlayPagePlayerAndDanmakuControls(t *testing.T) {
 		"danmaku_delete",
 		"plugin.load()",
 		"EventSource",
+		"data-theme",
 	} {
 		if !strings.Contains(djs, marker) {
 			t.Fatalf("danmaku.js is missing server bridge support %q", marker)
