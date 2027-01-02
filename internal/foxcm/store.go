@@ -673,6 +673,28 @@ func (s *Store) SetAdmin(id string, isAdmin bool) error {
 	return s.saveUsersLocked()
 }
 
+func (s *Store) SetUserPlayerPrefs(id, prefs string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := -1
+	for i := range s.users {
+		if s.users[i].ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return errNotFound
+	}
+	old := s.users[idx].PlayerPrefs
+	s.users[idx].PlayerPrefs = prefs
+	if err := s.saveUsersLocked(); err != nil {
+		s.users[idx].PlayerPrefs = old
+		return err
+	}
+	return nil
+}
+
 type DeleteUserResult struct {
 	DeletedVideos []Video
 	AvatarFile    string
@@ -691,9 +713,6 @@ func removeString(list []string, target string) ([]string, bool) {
 	return out, found
 }
 
-// DeleteUser removes the profile. With deleteContent, owned videos and their
-// comments are deleted too; otherwise the operation fails while videos exist.
-// The user's comments and likes on other videos are always cleaned up.
 func (s *Store) DeleteUser(id string, deleteContent bool, actorID string) (DeleteUserResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

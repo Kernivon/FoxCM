@@ -41,14 +41,9 @@
   const initialVolume = Number.isFinite(storedVolume) ? Math.min(1, Math.max(0, storedVolume)) : 0.8;
   const initialRate = allowedRates.indexOf(storedRate) >= 0 ? storedRate : 1;
 
-  // ---- Danmaku plugin options ------------------------------------------------
-  // artplayer-plugin-danmuku owns the danmaku layer, the composer and its
-  // settings panel; danmaku.js only bridges it to the FoxCM API. The plugin
-  // saves its own config through danmaku.js, so restore it here on load.
-  const danmakuPrefsKey = 'foxcm:danmaku-config';
-  const readDanmakuPrefs = () => {
+  const readLegacyDanmakuPrefs = () => {
     try {
-      const parsed = JSON.parse(window.localStorage.getItem(danmakuPrefsKey) || '{}');
+      const parsed = JSON.parse(window.localStorage.getItem('foxcm:danmaku-config') || '{}');
       return parsed && typeof parsed === 'object' ? parsed : {};
     } catch (_) {
       return {};
@@ -59,7 +54,7 @@
     if (!Number.isFinite(number)) return fallback;
     return Math.min(max, Math.max(min, number));
   };
-  const danmakuPrefs = readDanmakuPrefs();
+  const danmakuPrefs = { ...readLegacyDanmakuPrefs(), ...(storedPrefs.danmaku || {}) };
   const danmakuDock = document.getElementById('danmaku-dock');
   const danmakuPlugins = window.artplayerPluginDanmuku ? [
     window.artplayerPluginDanmuku({
@@ -89,8 +84,6 @@
     autoplay: false,
     pip: !compact,
     autoSize: false,
-    // Phones should never keep a floating mini player after the player
-    // container has been scrolled out of view.
     autoMini: !compact,
     screenshot: !compact,
     setting: true,
@@ -98,7 +91,7 @@
     flip: !compact,
     playbackRate: true,
     aspectRatio: !compact,
-    fullscreen: !compact,
+    fullscreen: true,
     fullscreenWeb: true,
     miniProgressBar: true,
     mutex: true,
@@ -109,29 +102,80 @@
     plugins: danmakuPlugins,
   });
 
-  // Shared with the danmaku layer and future player extensions on this page.
   window.FoxCMPlayer = art;
   if (initialRate !== 1) {
     try { art.playbackRate = initialRate; } catch (_) { /* keep provider default */ }
   }
   window.dispatchEvent(new CustomEvent('foxcm:player-ready', { detail: { art } }));
 
+  const PlayerPrefs = {
+    key: prefsKey,
+    data: storedPrefs,
+    timer: 0,
+    patch(patch) {
+      this.data = { ...this.data, ...patch };
+      try { window.localStorage.setItem(this.key, JSON.stringify(this.data)); } catch (_) { /* ignore */ }
+      this.save();
+    },
+    save() {
+      if (!loggedIn || this.timer) return;
+      this.timer = window.setTimeout(() => {
+        this.timer = 0;
+        const ui = window.FoxCMUI || {};
+        if (typeof ui.put !== 'function') return;
+        const volume = Math.round(Number(art.volume || 0) * 100) / 100;
+        const rate = Number(art.playbackRate || 1);
+        const body = {
+          prefs: {
+            volume,
+            muted: Boolean(art.muted),
+            rate,
+            danmaku: this.data.danmaku || {},
+          },
+        };
+        ui.put('/api/player-prefs', body).catch(() => { /* keep the local copy */ });
+      }, 1200);
+    },
+  };
+  window.FoxCMPlayerPrefs = PlayerPrefs;
+
+  const applyPrefs = (prefs) => {
+    const volume = Number(prefs.volume);
+    if (Number.isFinite(volume)) art.volume = Math.min(1, Math.max(0, volume));
+    if (typeof prefs.muted === 'boolean') art.muted = prefs.muted;
+    const rate = Number(prefs.rate);
+    if (allowedRates.indexOf(rate) >= 0) {
+      try { art.playbackRate = rate; } catch (_) { /* keep provider default */ }
+    }
+  };
+
   let prefsTimer = 0;
   const savePrefs = () => {
     if (prefsTimer) return;
     prefsTimer = window.setTimeout(() => {
       prefsTimer = 0;
-      try {
-        window.localStorage.setItem(prefsKey, JSON.stringify({
-          volume: Math.round(Number(art.volume || 0) * 100) / 100,
-          muted: Boolean(art.muted),
-          rate: Number(art.playbackRate || 1),
-        }));
-      } catch (_) { /* private mode may block storage */ }
+      PlayerPrefs.patch({
+        volume: Math.round(Number(art.volume || 0) * 100) / 100,
+        muted: Boolean(art.muted),
+        rate: Number(art.playbackRate || 1),
+      });
     }, 400);
   };
   art.on('video:volumechange', savePrefs);
   art.on('video:ratechange', savePrefs);
+
+  if (loggedIn && window.FoxCMUI && typeof window.FoxCMUI.get === 'function') {
+    window.FoxCMUI.get('/api/player-prefs').then((data) => {
+      const remote = (data && data.prefs) || null;
+      if (!remote) return;
+      const merged = { ...PlayerPrefs.data, ...remote };
+      if (remote.danmaku) merged.danmaku = { ...(PlayerPrefs.data.danmaku || {}), ...remote.danmaku };
+      PlayerPrefs.data = merged;
+      try { window.localStorage.setItem(prefsKey, JSON.stringify(merged)); } catch (_) { /* ignore */ }
+      applyPrefs(merged);
+      window.dispatchEvent(new CustomEvent('foxcm:player-prefs', { detail: merged }));
+    }).catch(() => { /* stay on the local copy */ });
+  }
 
   // ---- Keyboard shortcuts: J / L seek, M mute -------------------------------
   const isTypingTarget = (target) => {

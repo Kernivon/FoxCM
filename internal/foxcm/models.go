@@ -33,24 +33,19 @@ var allowedImageExt = map[string]string{
 	"webp": "image/webp",
 }
 
-// User is a local profile linked to a Cdifit account. Passwords are never
-// stored locally; authentication always happens against Cdifit.
 type User struct {
-	// ID is Cdifit's immutable cdifit_id. It is the canonical local identity
-	// for profiles, sessions, ownership and likes; username is display-only.
-	ID         string `json:"id"`
-	Username   string `json:"username"`
-	Email      string `json:"email,omitempty"`
-	IsAdmin    bool   `json:"is_admin"`
-	AvatarFile string `json:"avatar_filename"`
-	AvatarURL  string `json:"avatar_url,omitempty"`
-	CreatedAt  string `json:"created_at"`
-	LastLogin  string `json:"last_login"`
-	// Coins is the user's spendable balance. Check-in rewards, tipping and
-	// administrator adjustments are recorded in coin_transactions.json.
+	ID              string `json:"id"`
+	Username        string `json:"username"`
+	Email           string `json:"email,omitempty"`
+	IsAdmin         bool   `json:"is_admin"`
+	AvatarFile      string `json:"avatar_filename"`
+	AvatarURL       string `json:"avatar_url,omitempty"`
+	CreatedAt       string `json:"created_at"`
+	LastLogin       string `json:"last_login"`
 	Coins           int    `json:"coins"`
 	LastCheckInDate string `json:"last_checkin_date,omitempty"`
 	CheckInStreak   int    `json:"checkin_streak,omitempty"`
+	PlayerPrefs     string `json:"player_prefs,omitempty"`
 
 	legacyNumericID string
 	legacyFormat    bool
@@ -60,10 +55,6 @@ func (u User) AvatarURLPath() string {
 	return sanitizeAvatarURL(u.AvatarURL)
 }
 
-// UnmarshalJSON reads both the old numeric profile format (id + cdifit_id)
-// and the current format where id itself is cdifit_id. Old numeric references
-// receive a temporary "legacy-<number>" identity that Store.Load maps to the
-// owning account's canonical cdifit_id.
 func (u *User) UnmarshalJSON(data []byte) error {
 	type userAlias User
 	aux := struct {

@@ -132,7 +132,15 @@
   };
 
   // ---- Persist the plugin's settings panel ------------------------------------
+  // The player preferences object owns local storage and the per-account copy
+  // on the server; the legacy key is only a fallback for older browsers.
+  const playerPrefs = window.FoxCMPlayerPrefs || null;
+  let applyingRemote = false;
   const saveConfig = (patch) => {
+    if (playerPrefs && typeof playerPrefs.patch === 'function') {
+      playerPrefs.patch({ danmaku: { ...(playerPrefs.data.danmaku || {}), ...patch } });
+      return;
+    }
     try {
       const stored = JSON.parse(window.localStorage.getItem(configKey) || '{}');
       window.localStorage.setItem(configKey, JSON.stringify({ ...(stored || {}), ...patch }));
@@ -140,7 +148,7 @@
   };
 
   art.on('artplayerPluginDanmuku:config', (option) => {
-    if (!option || saveTimer) return;
+    if (!option || saveTimer || applyingRemote) return;
     saveTimer = window.setTimeout(() => {
       saveTimer = 0;
       saveConfig({
@@ -152,16 +160,31 @@
       });
     }, 400);
   });
-  art.on('artplayerPluginDanmuku:show', () => saveConfig({ visible: true }));
-  art.on('artplayerPluginDanmuku:hide', () => saveConfig({ visible: false }));
-
-  const syncTheme = () => plugin.config({
-    theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+  art.on('artplayerPluginDanmuku:show', () => {
+    if (!applyingRemote) saveConfig({ visible: true });
   });
-  if (typeof window.MutationObserver === 'function') {
-    new window.MutationObserver(syncTheme)
-      .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  }
+  art.on('artplayerPluginDanmuku:hide', () => {
+    if (!applyingRemote) saveConfig({ visible: false });
+  });
+
+  // Settings restored from the account after the page has loaded.
+  window.addEventListener('foxcm:player-prefs', (event) => {
+    const remote = event.detail && event.detail.danmaku;
+    if (!remote || typeof remote !== 'object') return;
+    const next = {};
+    if (Number.isFinite(Number(remote.fontSize))) next.fontSize = Number(remote.fontSize);
+    if (Number.isFinite(Number(remote.opacity))) next.opacity = Number(remote.opacity);
+    if (Number.isFinite(Number(remote.speed))) next.speed = Number(remote.speed);
+    if (Array.isArray(remote.margin)) next.margin = remote.margin;
+    if (typeof remote.visible === 'boolean') next.visible = remote.visible;
+    if (!Object.keys(next).length) return;
+    applyingRemote = true;
+    try {
+      plugin.config(next);
+    } finally {
+      applyingRemote = false;
+    }
+  });
 
   // ---- Initial load + live updates -------------------------------------------
   fetchItems()

@@ -899,6 +899,9 @@ textarea.form-control { height: auto; min-height: 96px; padding: 9px 11px; resiz
 #video-player.art-player,
 #video-player.art-video-player { width: 100%; height: 100%; background: #000; }
 .art-video-player .art-bottom { z-index: 35; }
+@media (max-width: 600px) {
+  .art-video-player .art-controls .art-control-volume { display: none !important; }
+}
 .danmaku-dock {
   display: flex;
   align-items: center;
@@ -909,6 +912,14 @@ textarea.form-control { height: auto; min-height: 96px; padding: 9px 11px; resiz
   background: var(--surface-2);
 }
 .danmaku-dock:empty { display: none; }
+html .danmaku-dock .artplayer-plugin-danmuku .apd-emitter { background-color: #f1f2f3; }
+html .danmaku-dock .artplayer-plugin-danmuku .apd-icon { fill: #333333; }
+html .danmaku-dock .artplayer-plugin-danmuku .apd-input { color: #000000; }
+html .danmaku-dock .artplayer-plugin-danmuku .apd-input::placeholder { color: rgba(0, 0, 0, 0.35); }
+html[data-theme="dark"] .danmaku-dock .artplayer-plugin-danmuku .apd-emitter { background-color: rgba(255, 255, 255, 0.1); }
+html[data-theme="dark"] .danmaku-dock .artplayer-plugin-danmuku .apd-icon { fill: #e8e8e5; }
+html[data-theme="dark"] .danmaku-dock .artplayer-plugin-danmuku .apd-input { color: #e8e8e5; }
+html[data-theme="dark"] .danmaku-dock .artplayer-plugin-danmuku .apd-input::placeholder { color: rgba(232, 232, 229, 0.42); }
 .art-video-player.art-fullscreen .art-controls-center,
 .art-video-player.art-fullscreen-web .art-controls-center { min-width: 0; }
 .art-video-player.art-fullscreen .artplayer-plugin-danmuku .apd-emitter,

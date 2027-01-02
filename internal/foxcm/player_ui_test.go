@@ -52,8 +52,11 @@ func TestPlayPagePlayerAndDanmakuControls(t *testing.T) {
 	if !strings.Contains(pjs, "autoMini: !compact") {
 		t.Fatalf("player.js must disable autoMini on phones")
 	}
-	if !strings.Contains(pjs, "fullscreen: !compact") || !strings.Contains(pjs, "fullscreenWeb: true") {
-		t.Fatalf("player.js should use web-fullscreen on phones and keep native fullscreen on desktop")
+	if !strings.Contains(pjs, "fullscreen: true") || !strings.Contains(pjs, "fullscreenWeb: true") {
+		t.Fatalf("player.js should offer both native and web fullscreen on every device")
+	}
+	if !strings.Contains(pjs, "screenshot: !compact") {
+		t.Fatalf("player.js should keep the screenshot control on desktop only")
 	}
 	for _, marker := range []string{
 		"artplayerPluginDanmuku",
@@ -62,6 +65,8 @@ func TestPlayPagePlayerAndDanmakuControls(t *testing.T) {
 		"mount: danmakuDock",
 		"dataset.theme",
 		"foxcm:danmaku-config",
+		"window.FoxCMPlayerPrefs",
+		"/api/player-prefs",
 	} {
 		if !strings.Contains(pjs, marker) {
 			t.Fatalf("player.js is missing danmaku plugin wiring %q", marker)
@@ -79,7 +84,8 @@ func TestPlayPagePlayerAndDanmakuControls(t *testing.T) {
 		"danmaku_delete",
 		"plugin.load()",
 		"EventSource",
-		"data-theme",
+		"FoxCMPlayerPrefs",
+		"foxcm:player-prefs",
 	} {
 		if !strings.Contains(djs, marker) {
 			t.Fatalf("danmaku.js is missing server bridge support %q", marker)
@@ -95,6 +101,8 @@ func TestPlayPagePlayerAndDanmakuControls(t *testing.T) {
 		".related-card { display: flex; flex-direction: column; gap: 10px; padding: 18px; }",
 		".art-video-player .art-bottom { z-index: 35; }",
 		".danmaku-dock:empty { display: none; }",
+		".art-video-player .art-controls .art-control-volume { display: none !important; }",
+		`html[data-theme="dark"] .danmaku-dock .artplayer-plugin-danmuku .apd-input { color: #e8e8e5; }`,
 		".art-video-player.art-fullscreen-web .artplayer-plugin-danmuku .apd-emitter",
 	} {
 		if !strings.Contains(style, marker) {

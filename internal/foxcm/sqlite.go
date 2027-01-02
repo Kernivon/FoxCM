@@ -31,7 +31,8 @@ var sqliteSchema = []string{
 		last_login TEXT NOT NULL DEFAULT '',
 		coins INTEGER NOT NULL DEFAULT 0,
 		last_checkin_date TEXT NOT NULL DEFAULT '',
-		checkin_streak INTEGER NOT NULL DEFAULT 0
+		checkin_streak INTEGER NOT NULL DEFAULT 0,
+		player_prefs TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE TABLE IF NOT EXISTS videos (
 		fcv_id TEXT PRIMARY KEY,
@@ -284,6 +285,7 @@ func (s *Store) ensureDatabaseLocked() error {
 		{"system_config", "max_duration_sec", "INTEGER NOT NULL DEFAULT 14400"},
 		{"system_config", "max_width", "INTEGER NOT NULL DEFAULT 7680"},
 		{"system_config", "max_height", "INTEGER NOT NULL DEFAULT 4320"},
+		{"users", "player_prefs", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if err := ensureSQLiteColumn(db, column.table, column.name, column.definition); err != nil {
 			_ = db.Close()
@@ -431,15 +433,15 @@ func (s *Store) writeUsersLocked(tx *sql.Tx) error {
 	}
 	stmt, err := tx.Prepare(`INSERT INTO users(
 		id, username, email, is_admin, avatar_filename, avatar_url,
-		created_at, last_login, coins, last_checkin_date, checkin_streak
-	) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		created_at, last_login, coins, last_checkin_date, checkin_streak, player_prefs
+	) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 	for _, u := range s.users {
 		if _, err := stmt.Exec(u.ID, u.Username, u.Email, boolToInt(u.IsAdmin), u.AvatarFile,
-			u.AvatarURL, u.CreatedAt, u.LastLogin, u.Coins, u.LastCheckInDate, u.CheckInStreak); err != nil {
+			u.AvatarURL, u.CreatedAt, u.LastLogin, u.Coins, u.LastCheckInDate, u.CheckInStreak, u.PlayerPrefs); err != nil {
 			return err
 		}
 	}
@@ -783,7 +785,7 @@ func (s *Store) loadFromDatabaseLocked() error {
 func (s *Store) loadUsersFromDatabaseLocked() error {
 	s.users = []User{}
 	rows, err := s.db.Query(`SELECT id, username, email, is_admin, avatar_filename, avatar_url,
-		created_at, last_login, coins, last_checkin_date, checkin_streak FROM users ORDER BY rowid`)
+		created_at, last_login, coins, last_checkin_date, checkin_streak, player_prefs FROM users ORDER BY rowid`)
 	if err != nil {
 		return err
 	}
@@ -792,7 +794,7 @@ func (s *Store) loadUsersFromDatabaseLocked() error {
 		var u User
 		var isAdmin int
 		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &isAdmin, &u.AvatarFile, &u.AvatarURL,
-			&u.CreatedAt, &u.LastLogin, &u.Coins, &u.LastCheckInDate, &u.CheckInStreak); err != nil {
+			&u.CreatedAt, &u.LastLogin, &u.Coins, &u.LastCheckInDate, &u.CheckInStreak, &u.PlayerPrefs); err != nil {
 			return err
 		}
 		u.IsAdmin = isAdmin != 0

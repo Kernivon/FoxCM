@@ -206,6 +206,8 @@ func (a *App) Router() *gin.Engine {
 	r.POST("/api/danmaku/:id/report", a.requireAuth(), a.rateLimit("report", 10, 3), a.handleAPIReportDanmaku)
 	r.GET("/api/notifications", a.requireAuth(), a.handleAPINotifications)
 	r.POST("/api/notifications/read", a.requireAuth(), a.rateLimit("notify", 60, 20), a.handleAPINotificationsRead)
+	r.GET("/api/player-prefs", a.requireAuth(), a.handleAPIGetPlayerPrefs)
+	r.PUT("/api/player-prefs", a.requireAuth(), a.rateLimit("prefs", 120, 30), a.handleAPISavePlayerPrefs)
 	r.GET("/api/notifications/events", a.requireAuth(), a.handleNotificationEvents)
 	r.GET("/api/history", a.requireAuth(), a.handleAPIWatchHistory)
 	r.GET("/api/playlists", a.requireAuth(), a.handleAPIPlaylists)
