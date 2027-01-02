@@ -43,7 +43,7 @@
     // custom layout stay inside the fullscreen surface. Native fullscreen on
     // small screens hands the picture to the system video player, which cannot
     // render our HTML overlay.
-    fullscreen: !compact,
+    fullscreen: true,
     fullscreenWeb: true,
     miniProgressBar: true,
     mutex: true,
