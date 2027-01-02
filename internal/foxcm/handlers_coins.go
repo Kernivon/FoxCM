@@ -118,7 +118,7 @@ func (a *App) handleAPITipVideo(c *gin.Context) {
 		switch {
 		case errors.Is(err, errNotFound):
 			apiError(c, http.StatusNotFound, err.Error())
-		case errors.Is(err, errSelfTip), errors.Is(err, errInvalidCoinConfig):
+		case errors.Is(err, errSelfTip), errors.Is(err, errInvalidCoinConfig), errors.Is(err, errUploaderMissing):
 			apiError(c, http.StatusBadRequest, err.Error())
 		case errors.Is(err, errInsufficientCoins):
 			apiError(c, http.StatusBadRequest, err.Error())

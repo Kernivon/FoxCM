@@ -179,6 +179,10 @@ func (a *App) handleAPICreatePlaylist(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, "播放列表数据格式不正确")
 		return
 	}
+	if err := a.checkUserText(payload.Name + " " + payload.Description); err != nil {
+		apiError(c, http.StatusBadRequest, err.Error())
+		return
+	}
 	playlist, err := a.store.CreatePlaylist(Playlist{
 		UserID: user.ID, Username: user.Username, Name: payload.Name,
 		Description: payload.Description, IsPublic: payload.IsPublic,
@@ -200,6 +204,10 @@ func (a *App) handleAPIUpdatePlaylist(c *gin.Context) {
 	var payload playlistPayload
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		apiError(c, http.StatusBadRequest, "播放列表数据格式不正确")
+		return
+	}
+	if err := a.checkUserText(payload.Name + " " + payload.Description); err != nil {
+		apiError(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := a.store.UpdatePlaylist(Playlist{

@@ -151,6 +151,13 @@ func (a *App) handleVideoEditSubmit(c *gin.Context) {
 		a.renderVideoEdit(c, http.StatusBadRequest, video, "视频分类无效", title, description, category)
 		return
 	}
+	if err := a.checkUserText(title + " " + description); err != nil {
+		if ownerJSONError(c, http.StatusBadRequest, err.Error()) {
+			return
+		}
+		a.renderVideoEdit(c, http.StatusBadRequest, video, err.Error(), title, description, category)
+		return
+	}
 	updated, err := a.store.UpdateVideo(video.PublicID(), title, description, category)
 	if err != nil {
 		if errors.Is(err, errNotFound) {

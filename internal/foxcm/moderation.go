@@ -93,6 +93,10 @@ func (a *App) submitReport(c *gin.Context, targetType, videoKey, targetID string
 	if targetID == "" {
 		targetID = payload.TargetID
 	}
+	if err := a.checkUserText(payload.Reason + " " + payload.Detail); err != nil {
+		apiError(c, http.StatusBadRequest, err.Error())
+		return
+	}
 	// Duplicate pending reports are rejected atomically inside CreateReport.
 	report, err := a.store.CreateReport(Report{
 		TargetType: targetType, VideoID: video.VideoFilename, TargetID: targetID,

@@ -168,6 +168,9 @@ func (a *App) newPendingUpload(user User, title, description, category string, c
 	if err := validateUploadMetadata(title, description, category); err != nil {
 		return nil, err
 	}
+	if err := a.checkUserText(title + " " + description); err != nil {
+		return nil, newUploadError(http.StatusBadRequest, err.Error())
+	}
 	var (
 		coverExt  string
 		coverFile multipart.File
