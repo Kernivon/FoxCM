@@ -354,8 +354,13 @@ func (s *Store) GetPlaylist(id int64) (Playlist, bool) {
 func (s *Store) PlaylistsForUser(userID string) []Playlist {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	rows, err := s.db.Query(`SELECT id, user_id, username, name, description, is_public, created_at, updated_at
-		FROM playlists WHERE user_id = ? ORDER BY updated_at DESC, id DESC`, userID)
+	// The SQLite pool is limited to a single connection, so the video count
+	// must be part of the same statement: issuing a second query while the
+	// rows cursor is still open would wait for the connection to be released.
+	rows, err := s.db.Query(`SELECT p.id, p.user_id, p.username, p.name, p.description, p.is_public,
+		p.created_at, p.updated_at,
+		(SELECT COUNT(*) FROM playlist_videos pv WHERE pv.playlist_id = p.id)
+		FROM playlists p WHERE p.user_id = ? ORDER BY p.updated_at DESC, p.id DESC`, userID)
 	if err != nil {
 		return []Playlist{}
 	}
@@ -364,11 +369,11 @@ func (s *Store) PlaylistsForUser(userID string) []Playlist {
 	for rows.Next() {
 		var p Playlist
 		var pub int
-		if err := rows.Scan(&p.ID, &p.UserID, &p.Username, &p.Name, &p.Description, &pub, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.UserID, &p.Username, &p.Name, &p.Description, &pub,
+			&p.CreatedAt, &p.UpdatedAt, &p.VideoCount); err != nil {
 			continue
 		}
 		p.IsPublic = pub != 0
-		_ = s.db.QueryRow(`SELECT COUNT(*) FROM playlist_videos WHERE playlist_id = ?`, p.ID).Scan(&p.VideoCount)
 		out = append(out, p)
 	}
 	return out

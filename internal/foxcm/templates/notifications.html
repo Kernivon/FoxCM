@@ -22,7 +22,7 @@
             <span>{{timeAgo .CreatedAt}}</span>
           </div>
         </div>
-        {{if not .Read}}<button type="button" class="btn btn-ghost btn-xs js-mark-read" data-id="{{.ID}}" data-csrf="{{.CSRF}}">标为已读</button>{{end}}
+        {{if not .Read}}<button type="button" class="btn btn-ghost btn-xs js-mark-read" data-id="{{.ID}}" data-csrf="{{$.CSRF}}">标为已读</button>{{end}}
       </article>
     {{else}}
       <div class="empty-state">

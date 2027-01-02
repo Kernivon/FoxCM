@@ -517,6 +517,14 @@ func (a *App) renderPage(c *gin.Context, status int, page, title string, extra g
 	data := mergeData(a.pageData(c, title), extra)
 	if err := a.renderer.Render(c.Writer, status, page, data); err != nil {
 		log.Printf("渲染页面 %s 失败: %v", page, err)
+		// Render writes only after the whole template executed successfully, so
+		// nothing has reached the client yet. Never leave the request with an
+		// empty body and no Content-Type: browsers may treat that as a download.
+		if !c.Writer.Written() {
+			c.Header("Content-Type", "text/html; charset=utf-8")
+			c.Status(http.StatusInternalServerError)
+			_, _ = c.Writer.WriteString("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>页面暂时无法显示 - FoxCM</title></head><body><main><h1>页面暂时无法显示</h1><p>服务器渲染该页面时出错，请稍后重试。</p></main></body></html>")
+		}
 	}
 }
 

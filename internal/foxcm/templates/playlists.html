@@ -38,7 +38,7 @@
         </div>
         <div class="playlist-card-actions">
           <a class="btn btn-secondary btn-xs" href="/playlists/{{.ID}}">查看</a>
-          <button type="button" class="btn btn-ghost btn-xs js-delete-playlist" data-playlist-id="{{.ID}}" data-csrf="{{.CSRF}}">删除</button>
+          <button type="button" class="btn btn-ghost btn-xs js-delete-playlist" data-playlist-id="{{.ID}}" data-csrf="{{$.CSRF}}">删除</button>
         </div>
       </article>
     {{else}}
