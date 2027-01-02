@@ -82,6 +82,20 @@
     bar.dataset.danmakuCount = String(state.items.length);
   }
 
+  // Keep the overlay inside the video element itself so it survives native
+  // fullscreen, where only the fullscreen element (and its descendants) render.
+  function mountLayer() {
+    if (!layer) return;
+    const player = document.getElementById('video-player');
+    if (!player) return;
+    const fullscreen = document.fullscreenElement || document.webkitFullscreenElement;
+    let host = player;
+    if (fullscreen && fullscreen.tagName !== 'VIDEO' && (fullscreen === player || fullscreen.contains(player))) {
+      host = fullscreen;
+    }
+    if (layer.parentNode !== host) host.appendChild(layer);
+  }
+
   function clearLayer() {
     if (layer) layer.replaceChildren();
     state.emitted.clear();
@@ -265,6 +279,10 @@
       state.polling = false;
     }
   }
+
+  mountLayer();
+  document.addEventListener('fullscreenchange', mountLayer);
+  document.addEventListener('webkitfullscreenchange', mountLayer);
 
   if (toggle) toggle.addEventListener('click', () => setEnabled(!enabled));
 
