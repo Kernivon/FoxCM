@@ -35,7 +35,7 @@
         <div class="form-group">
           <label class="form-label">存储位置</label>
           <div class="storage-badge" title="由管理员在后台统一配置">
-            <span class="storage-dot{{if .WebDAVEnabled}} is-cloud{{end}}"></span>
+            <span class="storage-dot{{if .CloudStorage}} is-cloud{{end}}"></span>
             {{.StorageLabel}}
           </div>
         </div>
@@ -120,13 +120,15 @@
       </div>
       <div class="card storage-info-card">
         <div class="storage-info-head">
-          <span class="storage-dot{{if .WebDAVEnabled}} is-cloud{{end}}"></span>
-          <strong>{{if .WebDAVEnabled}}WebDAV 统一存储{{else}}本地存储{{end}}</strong>
+          <span class="storage-dot{{if .CloudStorage}} is-cloud{{end}}"></span>
+          <strong>{{.StorageLabel}}</strong>
         </div>
-        {{if .WebDAVEnabled}}
+        {{if .CloudreveStore}}
+          <p>视频与封面会保存到管理员配置的 Cdifit 目录：<code>videos/</code> 与 <code>covers/</code>。每个作品使用专属 UUID 作为文件名；服务器按分片转存，播放时由站点代理，不暴露存储凭据。</p>
+        {{else if .CloudStorage}}
           <p>视频与封面会保存到管理员配置的 WebDAV 目录：<code>videos/</code> 与 <code>covers/</code>。每个作品使用专属 UUID 作为文件名；播放器优先从 WebDAV 下载直链播放，不暴露存储凭据。</p>
         {{else}}
-          <p>当前使用服务器本地磁盘保存视频与封面，管理员可在后台切换为 WebDAV 存储。</p>
+          <p>当前使用服务器本地磁盘保存视频与封面，管理员可在后台切换为 Cdifit 存储。</p>
         {{end}}
         <div class="format-row">
           <span>视频 ≤ 500 MB</span>

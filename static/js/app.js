@@ -568,7 +568,9 @@
           const ratio = loaded / total;
           const percent = 15 + Math.round(ratio * 85);
           if (ratio >= 1) {
-            updateProgress(99, autoCover ? '正在生成封面' : '正在上传视频', autoCover ? 'FFmpeg 正在从视频中截取封面…' : `${formatBytes(loaded)} / ${formatBytes(total)} · ${initData.fcv_id}`);
+            updateProgress(99, autoCover ? '正在生成封面' : '正在转存视频', autoCover
+              ? 'FFmpeg 正在从视频中截取封面，随后服务器会分片转存到云端存储，请保持页面打开…'
+              : `视频已送达服务器 · 正在分片转存到云端存储 · ${initData.fcv_id}`);
           } else {
             updateProgress(Math.min(99, percent), '正在上传视频', `${formatBytes(loaded)} / ${formatBytes(total)} · ${initData.fcv_id}`);
           }
@@ -591,7 +593,11 @@
           aborted = true;
           toast('上传已取消', 'info', 2200);
         } else {
-          const message = (error && error.message) || '上传失败，请稍后重试';
+          const raw = (error && error.message) || '上传失败，请稍后重试';
+          const interrupted = currentStep === 'video' && /网络连接中断/.test(raw);
+          const message = interrupted
+            ? '视频已送达服务器，服务器仍在转存到云端存储，请稍后到个人主页查看结果'
+            : raw;
           if (progress) progress.dataset.state = 'error';
           setStep(currentStep, 'error');
           updateProgress(currentPercent, '上传失败', message);
@@ -1034,6 +1040,7 @@
     const settingsForm = document.getElementById('settings-form');
     const coinSettingsForm = document.getElementById('coin-settings-form');
     const davTestResult = document.getElementById('dav-test-result');
+    const crTestResult = document.getElementById('cr-test-result');
 
     function adminError(error) {
       toast(error.message || '操作失败', 'error');
@@ -1086,11 +1093,22 @@
           else el.textContent = formatNumber(stats[key]);
         });
         const storageMode = document.getElementById('overview-storage-mode');
-        if (storageMode) storageMode.textContent = overview.webdav && overview.webdav.enabled ? 'WebDAV 统一存储' : '本地磁盘';
+        if (storageMode) {
+          const storage = overview.cloudreve && overview.cloudreve.enabled
+            ? 'Cdifit 统一存储'
+            : (overview.webdav && overview.webdav.enabled ? 'WebDAV 统一存储' : '本地磁盘');
+          storageMode.textContent = storage;
+        }
         const davUrl = document.getElementById('overview-dav-url');
-        if (davUrl) davUrl.textContent = overview.webdav && overview.webdav.url ? overview.webdav.url : '未配置';
+        if (davUrl) {
+          const cloudreve = overview.cloudreve && overview.cloudreve.enabled ? overview.cloudreve.base_url : '';
+          davUrl.textContent = cloudreve || (overview.webdav && overview.webdav.url ? overview.webdav.url : '未配置');
+        }
         const davRoot = document.getElementById('overview-dav-root');
-        if (davRoot) davRoot.textContent = overview.webdav && overview.webdav.root ? overview.webdav.root : 'FoxCM';
+        if (davRoot) {
+          const cloudreveRoot = overview.cloudreve && overview.cloudreve.enabled ? overview.cloudreve.root : '';
+          davRoot.textContent = cloudreveRoot || (overview.webdav && overview.webdav.root ? overview.webdav.root : 'FoxCM');
+        }
 
         const recentList = document.getElementById('overview-recent');
         if (recentList) {
@@ -1186,7 +1204,7 @@
               </td>
               <td data-label="存储">
                 <div class="storage-cell">
-                  <span class="badge ${video.video_storage_type === 'webdav' ? 'badge-cloud' : 'badge-neutral'}">${video.video_storage_type === 'webdav' ? 'WebDAV' : '本地'}</span>
+                  <span class="badge ${video.video_storage_type === 'cloudreve' ? 'badge-cloud' : (video.video_storage_type === 'webdav' ? 'badge-cloud' : 'badge-neutral')}">${video.video_storage_type === 'cloudreve' ? 'Cdifit' : (video.video_storage_type === 'webdav' ? 'WebDAV' : '本地')}</span>
                   <span>${formatBytes(video.video_size || 0)}</span>
                 </div>
               </td>
@@ -1334,9 +1352,31 @@
       }
       if (rootDir) rootDir.value = webdav.root || 'FoxCM';
       if (publicUrl) publicUrl.value = webdav.public_url || '';
+
+      const cr = overview.cloudreve || {};
+      const crEnabled = settingsForm.querySelector('[name="cr_enabled"]');
+      const crBaseURL = settingsForm.querySelector('[name="cr_base_url"]');
+      const crEmail = settingsForm.querySelector('[name="cr_email"]');
+      const crPassword = settingsForm.querySelector('[name="cr_password"]');
+      const crRoot = settingsForm.querySelector('[name="cr_root"]');
+      const crChunk = settingsForm.querySelector('[name="cr_chunk_size_mb"]');
+      if (crEnabled) crEnabled.checked = Boolean(cr.enabled);
+      if (crBaseURL) crBaseURL.value = cr.base_url || '';
+      if (crEmail) crEmail.value = cr.email || '';
+      if (crPassword) {
+        crPassword.value = '';
+        crPassword.placeholder = cr.has_password ? '已保存，留空保持不变' : '未设置密码';
+      }
+      if (crRoot) crRoot.value = cr.root || 'FoxCM';
+      if (crChunk) crChunk.value = String(cr.chunk_size_mb || 0);
+
       if (davTestResult) {
         davTestResult.className = 'dav-result';
         davTestResult.textContent = '';
+      }
+      if (crTestResult) {
+        crTestResult.className = 'dav-result';
+        crTestResult.textContent = '';
       }
     }
 
@@ -1623,20 +1663,41 @@
     if (settingsForm) {
       settingsForm.addEventListener('submit', async (event) => {
         event.preventDefault();
+        const valueOf = (name) => ((settingsForm.querySelector(`[name="${name}"]`) || {}).value || '').trim();
         const payload = {
-          title: (settingsForm.querySelector('[name="title"]') || {}).value || '',
+          title: valueOf('title'),
           webdav: {
             enabled: Boolean((settingsForm.querySelector('[name="enabled"]') || {}).checked),
-            url: ((settingsForm.querySelector('[name="url"]') || {}).value || '').trim(),
-            username: ((settingsForm.querySelector('[name="username"]') || {}).value || '').trim(),
+            url: valueOf('url'),
+            username: valueOf('username'),
             password: (settingsForm.querySelector('[name="password"]') || {}).value || '',
-            root: ((settingsForm.querySelector('[name="root"]') || {}).value || '').trim(),
-            public_url: ((settingsForm.querySelector('[name="public_url"]') || {}).value || '').trim(),
+            root: valueOf('root'),
+            public_url: valueOf('public_url'),
+          },
+          cloudreve: {
+            enabled: Boolean((settingsForm.querySelector('[name="cr_enabled"]') || {}).checked),
+            base_url: valueOf('cr_base_url'),
+            email: valueOf('cr_email'),
+            password: (settingsForm.querySelector('[name="cr_password"]') || {}).value || '',
+            root: valueOf('cr_root'),
+            chunk_size_mb: Number(valueOf('cr_chunk_size_mb') || '0') || 0,
           },
         };
-        const title = payload.title.trim();
+        const title = payload.title;
         if (!title) {
           toast('请填写站点名称', 'error');
+          return;
+        }
+        if (payload.cloudreve.enabled && !payload.cloudreve.base_url) {
+          toast('启用 Cdifit 存储前请先填写 Cdifit 地址', 'error');
+          const input = settingsForm.querySelector('[name="cr_base_url"]');
+          if (input) input.focus();
+          return;
+        }
+        if (payload.cloudreve.enabled && !payload.cloudreve.email) {
+          toast('启用 Cdifit 存储前请先填写登录邮箱', 'error');
+          const input = settingsForm.querySelector('[name="cr_email"]');
+          if (input) input.focus();
           return;
         }
         if (payload.webdav.enabled && !payload.webdav.url) {
@@ -1696,6 +1757,45 @@
           } finally {
             testButton.disabled = false;
             testButton.textContent = original;
+          }
+        });
+      }
+
+      const crTestButton = document.getElementById('cr-test-btn');
+      if (crTestButton) {
+        crTestButton.addEventListener('click', async () => {
+          if (!settingsForm || !crTestResult) return;
+          const valueOf = (name) => ((settingsForm.querySelector(`[name="${name}"]`) || {}).value || '').trim();
+          if (!valueOf('cr_base_url')) {
+            toast('请先填写 Cdifit 地址', 'error');
+            const input = settingsForm.querySelector('[name="cr_base_url"]');
+            if (input) input.focus();
+            return;
+          }
+          const payload = {
+            enabled: Boolean((settingsForm.querySelector('[name="cr_enabled"]') || {}).checked),
+            base_url: valueOf('cr_base_url'),
+            email: valueOf('cr_email'),
+            password: (settingsForm.querySelector('[name="cr_password"]') || {}).value || '',
+            root: valueOf('cr_root'),
+            chunk_size_mb: Number(valueOf('cr_chunk_size_mb') || '0') || 0,
+          };
+          crTestButton.disabled = true;
+          const original = crTestButton.textContent;
+          crTestButton.textContent = '测试中…';
+          crTestResult.className = 'dav-result';
+          crTestResult.textContent = '正在登录 Cdifit 并检查 videos / covers 目录…';
+          try {
+            const data = await api('/api/admin/cloudreve/test', { method: 'POST', body: JSON.stringify(payload) });
+            crTestResult.className = 'dav-result is-success';
+            crTestResult.textContent = `✓ ${data.message || '连接成功'}`;
+            toast('Cdifit 连接测试通过', 'success');
+          } catch (error) {
+            crTestResult.className = 'dav-result is-error';
+            crTestResult.textContent = `✕ ${error.message || '连接测试失败'}`;
+          } finally {
+            crTestButton.disabled = false;
+            crTestButton.textContent = original;
           }
         });
       }

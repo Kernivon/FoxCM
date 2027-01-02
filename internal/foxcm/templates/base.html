@@ -153,7 +153,7 @@
         {{if .LoggedIn}}<a href="/playlists">播放列表</a>{{end}}
         {{if .LoggedIn}}<a href="/notifications">消息中心</a>{{end}}
       </div>
-      <p class="footer-copy">© {{.CurrentYear}} {{.SiteTitle}} · FoxCM {{appVersion}} · 媒体存储：WebDAV · 登录服务：Cdifit</p>
+      <p class="footer-copy">© {{.CurrentYear}} {{.SiteTitle}} · FoxCM {{appVersion}} · 媒体存储：{{.StorageName}} · 登录服务：Cdifit</p>
     </div>
   </footer>
   <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
