@@ -70,13 +70,13 @@ func TestDanmakuAPILifecyclePermissionsAndPersistence(t *testing.T) {
 	secondPayload := `{"content":"<b>不是按钮</b>","color":"#a78bfa","mode":"scroll","time_sec":3}`
 	resp, body = site.request(ownerClient, http.MethodPost, basePath, strings.NewReader(secondPayload), "application/json",
 		map[string]string{"X-CSRF-Token": site.csrf(ownerClient, video.PlayURL())})
-	if resp.StatusCode != http.StatusCreated || !strings.Contains(body, "<b>不是按钮</b>") {
+	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("owner create danmaku: status=%d body=%s", resp.StatusCode, body)
 	}
 	var secondCreated struct {
 		Item danmakuItemResponse `json:"item"`
 	}
-	if err := json.Unmarshal([]byte(body), &secondCreated); err != nil {
+	if err := json.Unmarshal([]byte(body), &secondCreated); err != nil || secondCreated.Item.Content != "<b>不是按钮</b>" {
 		t.Fatalf("decode second danmaku: %v", err)
 	}
 	secondID := secondCreated.Item.ID
@@ -99,7 +99,13 @@ func TestDanmakuAPILifecyclePermissionsAndPersistence(t *testing.T) {
 	}
 
 	resp, body = site.request(viewerClient, http.MethodGet, basePath+"?after="+itoa64(first.ID), nil, "", nil)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "<b>不是按钮</b>") || strings.Contains(body, "前方高能") {
+	var filtered struct {
+		Items []danmakuItemResponse `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(body), &filtered); err != nil {
+		t.Fatalf("decode filtered danmaku: %v (%s)", err, body)
+	}
+	if resp.StatusCode != http.StatusOK || len(filtered.Items) != 1 || filtered.Items[0].Content != "<b>不是按钮</b>" {
 		t.Fatalf("after filter: status=%d body=%s", resp.StatusCode, body)
 	}
 
@@ -140,8 +146,8 @@ func TestDanmakuAPILifecyclePermissionsAndPersistence(t *testing.T) {
 	// Anonymous API writes require authentication once the CSRF token is valid.
 	resp, body = site.request(anonymous, http.MethodPost, basePath, strings.NewReader(payload), "application/json",
 		map[string]string{"X-CSRF-Token": site.csrf(anonymous, video.PlayURL())})
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("anonymous danmaku POST should redirect to login: status=%d body=%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous danmaku POST should be rejected: status=%d body=%s", resp.StatusCode, body)
 	}
 
 	if items, err := site.app.store.DanmakuForVideo(video.FCVID, 0); err != nil || len(items) != 1 || items[0].Content != "起点弹幕" {
