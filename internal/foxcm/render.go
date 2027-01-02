@@ -40,6 +40,7 @@ func templateFuncs() template.FuncMap {
 		"appVersion":      func() string { return Version },
 		"renderTopicText": renderTopicText,
 		"topicURL":        func(name string) string { return "/topics/" + url.PathEscape(name) },
+		"userURL":         func(id string) string { return "/user/" + url.PathEscape(strings.TrimSpace(id)) },
 		"initial": func(s string) string {
 			r := []rune(strings.TrimSpace(s))
 			if len(r) == 0 {

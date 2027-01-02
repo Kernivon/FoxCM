@@ -65,7 +65,7 @@
 
       <div class="header-actions">
         {{if .LoggedIn}}
-          <a href="/user/{{.CurrentUser.ID}}#wallet" class="coin-chip" title="我的狐币与每日签到" aria-label="我的狐币余额">
+          <a href="{{userURL .CurrentUser.ID}}#wallet" class="coin-chip" title="我的狐币与每日签到" aria-label="我的狐币余额">
             <span class="coin-glyph" aria-hidden="true">币</span>
             <span class="coin-chip-label">狐币</span>
             <strong data-coin-balance>{{.CurrentUser.Coins}}</strong>
@@ -98,7 +98,7 @@
                 <strong>{{.CurrentUser.Username}}</strong>
                 {{if .CurrentUser.Email}}<span>{{.CurrentUser.Email}}</span>{{end}}
               </div>
-              <a href="/user/{{.CurrentUser.ID}}" class="dropdown-link">个人主页</a>
+              <a href="{{userURL .CurrentUser.ID}}" class="dropdown-link">个人主页</a>
               <a href="/favorites" class="dropdown-link">我的收藏</a>
               <a href="/history" class="dropdown-link">观看历史</a>
               <a href="/playlists" class="dropdown-link">我的播放列表</a>
