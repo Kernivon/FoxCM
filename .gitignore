@@ -7,3 +7,6 @@ config.local.env
 /.visual-media/
 /.*.log
 /.*.mjs
+/.*.png
+/.*.jpg
+/.*.jpeg

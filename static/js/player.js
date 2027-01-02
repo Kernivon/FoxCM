@@ -39,8 +39,12 @@
     flip: !compact,
     playbackRate: true,
     aspectRatio: !compact,
-    fullscreen: true,
-    fullscreenWeb: !compact,
+    // On phones use ArtPlayer's web-fullscreen so the danmaku overlay and the
+    // custom layout stay inside the fullscreen surface. Native fullscreen on
+    // small screens hands the picture to the system video player, which cannot
+    // render our HTML overlay.
+    fullscreen: !compact,
+    fullscreenWeb: true,
     miniProgressBar: true,
     mutex: true,
     backdrop: true,
