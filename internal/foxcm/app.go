@@ -130,6 +130,7 @@ func (a *App) Router() *gin.Engine {
 
 	r.GET("/healthz", a.handleHealthz)
 	r.GET("/sitemap.xml", a.handleSitemap)
+	r.GET("/robots.txt", a.handleRobots)
 	r.GET("/rss.xml", a.handleRSS)
 	r.GET("/manifest.webmanifest", a.handleManifest)
 	r.GET("/sw.js", a.handleServiceWorker)
