@@ -1730,7 +1730,13 @@
       });
     }
 
-    const initialTab = tabs.includes(window.location.hash.replace('#', '')) ? window.location.hash.replace('#', '') : 'overview';
-    switchTab(initialTab);
+    const hashTab = window.location.hash.replace('#', '');
+    if (hashTab === 'moderation') {
+      // The moderation panel is wired by features.js; leave the hash intact
+      // so it can open the panel on first load / refresh.
+    } else {
+      const initialTab = tabs.includes(hashTab) ? hashTab : 'overview';
+      switchTab(initialTab);
+    }
   }
 })();
