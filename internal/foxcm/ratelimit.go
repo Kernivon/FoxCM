@@ -1,0 +1,89 @@
+package foxcm
+
+import (
+	"math"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+// actionRateLimiter is a per-key token bucket used for write endpoints. Limits
+// are configured per action as (rate per minute, burst).
+type actionRateLimiter struct {
+	mu      sync.Mutex
+	buckets map[string]*tokenBucket
+	now     func() time.Time
+}
+
+type tokenBucket struct {
+	tokens   float64
+	last     time.Time
+	lastSeen time.Time
+}
+
+func newActionRateLimiter() *actionRateLimiter {
+	return &actionRateLimiter{buckets: map[string]*tokenBucket{}, now: time.Now}
+}
+
+// allow consumes one token for key and reports whether the request may
+// proceed. If it may not, retryAfter is the seconds until the next token.
+func (l *actionRateLimiter) allow(key string, perMinute, burst float64) (bool, int) {
+	if perMinute <= 0 {
+		return true, 0
+	}
+	if burst < 1 {
+		burst = 1
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	bucket, ok := l.buckets[key]
+	if !ok {
+		if len(l.buckets) > 20000 {
+			for k, b := range l.buckets {
+				if now.Sub(b.lastSeen) > 30*time.Minute {
+					delete(l.buckets, k)
+				}
+			}
+		}
+		bucket = &tokenBucket{tokens: burst, last: now}
+		l.buckets[key] = bucket
+	}
+	elapsed := now.Sub(bucket.last).Minutes()
+	if elapsed > 0 {
+		bucket.tokens = math.Min(burst, bucket.tokens+elapsed*perMinute)
+		bucket.last = now
+	}
+	bucket.lastSeen = now
+	if bucket.tokens < 1 {
+		wait := time.Duration((1-bucket.tokens)/perMinute*float64(time.Minute)) + time.Second
+		return false, int(math.Ceil(wait.Seconds()))
+	}
+	bucket.tokens--
+	return true, 0
+}
+
+// action identifies the bucket: authenticated users are tracked per account,
+// anonymous callers per client address.
+func (a *App) rateLimitKey(c *gin.Context) string {
+	if user, ok := a.currentUser(c); ok {
+		return "user:" + user.ID
+	}
+	return "ip:" + c.ClientIP()
+}
+
+func (a *App) rateLimit(action string, perMinute, burst float64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		key := action + "|" + a.rateLimitKey(c)
+		if ok, retry := a.writeLimiter.allow(key, perMinute, burst); !ok {
+			c.Header("Retry-After", strconv.Itoa(retry))
+			apiError(c, http.StatusTooManyRequests, "操作过于频繁，请稍后再试")
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
