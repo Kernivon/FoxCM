@@ -95,7 +95,7 @@ func run(root, out, version string) error {
 		if err := buildBinary(absoluteRoot, filepath.Join(stage, binaryName), version, item); err != nil {
 			return err
 		}
-		for _, file := range []string{"config.env", "README.md", "LICENSE", "VERSION"} {
+		for _, file := range []string{"config.env", "README.md", "CHANGELOG.md", "LICENSE", "VERSION"} {
 			if err := copyFile(filepath.Join(absoluteRoot, file), filepath.Join(stage, file), 0644); err != nil {
 				return err
 			}
