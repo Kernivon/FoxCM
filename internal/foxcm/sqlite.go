@@ -7,6 +7,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
+	"unicode"
 
 	_ "modernc.org/sqlite"
 )
@@ -55,7 +57,10 @@ var sqliteSchema = []string{
 		created_at TEXT NOT NULL DEFAULT '',
 		updated_at TEXT NOT NULL DEFAULT '',
 		category TEXT NOT NULL DEFAULT '',
-		coin_count INTEGER NOT NULL DEFAULT 0
+		coin_count INTEGER NOT NULL DEFAULT 0,
+		duration_sec REAL NOT NULL DEFAULT 0,
+		width INTEGER NOT NULL DEFAULT 0,
+		height INTEGER NOT NULL DEFAULT 0
 	)`,
 	`CREATE TABLE IF NOT EXISTS video_likes (
 		video_filename TEXT NOT NULL,
@@ -80,6 +85,8 @@ var sqliteSchema = []string{
 		comment_text TEXT NOT NULL DEFAULT '',
 		comment_time TEXT NOT NULL DEFAULT '',
 		likes INTEGER NOT NULL DEFAULT 0,
+		parent_id INTEGER NOT NULL DEFAULT 0,
+		reply_to TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (video_filename, id)
 	)`,
 	`CREATE TABLE IF NOT EXISTS comment_likes (
@@ -99,7 +106,11 @@ var sqliteSchema = []string{
 		webdav_public_url TEXT NOT NULL DEFAULT '',
 		checkin_min INTEGER NOT NULL DEFAULT 1,
 		checkin_max INTEGER NOT NULL DEFAULT 5,
-		tip_cost INTEGER NOT NULL DEFAULT 1
+		tip_cost INTEGER NOT NULL DEFAULT 1,
+		moderation_words TEXT NOT NULL DEFAULT '',
+		max_duration_sec INTEGER NOT NULL DEFAULT 14400,
+		max_width INTEGER NOT NULL DEFAULT 7680,
+		max_height INTEGER NOT NULL DEFAULT 4320
 	)`,
 	`CREATE TABLE IF NOT EXISTS coin_transactions (
 		id INTEGER PRIMARY KEY,
@@ -126,6 +137,87 @@ var sqliteSchema = []string{
 	`CREATE INDEX IF NOT EXISTS idx_danmaku_video_time ON danmaku(video_filename, time_sec, id)`,
 	`CREATE INDEX IF NOT EXISTS idx_comments_video ON comments(video_filename)`,
 	`CREATE INDEX IF NOT EXISTS idx_coin_transactions_user ON coin_transactions(user_id, id)`,
+	`CREATE TABLE IF NOT EXISTS sessions (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL DEFAULT '',
+		csrf_token TEXT NOT NULL DEFAULT '',
+		access_token TEXT NOT NULL DEFAULT '',
+		refresh_token TEXT NOT NULL DEFAULT '',
+		pending_2fa TEXT NOT NULL DEFAULT '',
+		oauth_state TEXT NOT NULL DEFAULT '',
+		oauth_verifier TEXT NOT NULL DEFAULT '',
+		oauth_next TEXT NOT NULL DEFAULT '',
+		oauth_expires INTEGER NOT NULL DEFAULT 0,
+		expires_at INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE TABLE IF NOT EXISTS session_flashes (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		session_id TEXT NOT NULL,
+		kind TEXT NOT NULL DEFAULT '',
+		text TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_session_flashes_session ON session_flashes(session_id, id)`,
+	`CREATE TABLE IF NOT EXISTS login_attempts (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		key TEXT NOT NULL,
+		attempted_at INTEGER NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_login_attempts_key ON login_attempts(key, attempted_at)`,
+	`CREATE TABLE IF NOT EXISTS reports (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		target_type TEXT NOT NULL DEFAULT '',
+		video_id TEXT NOT NULL DEFAULT '',
+		target_id TEXT NOT NULL DEFAULT '',
+		reason TEXT NOT NULL DEFAULT '',
+		detail TEXT NOT NULL DEFAULT '',
+		reporter_id TEXT NOT NULL DEFAULT '',
+		reporter_name TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'pending',
+		handler_id TEXT NOT NULL DEFAULT '',
+		handler_name TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL DEFAULT '',
+		handled_at TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, id)`,
+	`CREATE TABLE IF NOT EXISTS notifications (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id TEXT NOT NULL,
+		kind TEXT NOT NULL DEFAULT '',
+		text TEXT NOT NULL DEFAULT '',
+		link TEXT NOT NULL DEFAULT '',
+		from_user_id TEXT NOT NULL DEFAULT '',
+		from_username TEXT NOT NULL DEFAULT '',
+		is_read INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id)`,
+	`CREATE TABLE IF NOT EXISTS watch_history (
+		user_id TEXT NOT NULL,
+		video_id TEXT NOT NULL,
+		position_sec REAL NOT NULL DEFAULT 0,
+		duration_sec REAL NOT NULL DEFAULT 0,
+		updated_at TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (user_id, video_id)
+	)`,
+	`CREATE TABLE IF NOT EXISTS playlists (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id TEXT NOT NULL,
+		username TEXT NOT NULL DEFAULT '',
+		name TEXT NOT NULL,
+		description TEXT NOT NULL DEFAULT '',
+		is_public INTEGER NOT NULL DEFAULT 1,
+		created_at TEXT NOT NULL DEFAULT '',
+		updated_at TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE IF NOT EXISTS playlist_videos (
+		playlist_id INTEGER NOT NULL,
+		video_id TEXT NOT NULL,
+		position INTEGER NOT NULL DEFAULT 0,
+		added_at TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (playlist_id, video_id)
+	)`,
 }
 
 func (s *Store) ensureDatabaseLocked() error {
@@ -157,9 +249,64 @@ func (s *Store) ensureDatabaseLocked() error {
 			return fmt.Errorf("创建 SQLite 数据表失败: %w", err)
 		}
 	}
+	// Bring databases created by earlier releases up to the current schema.
+	for _, column := range []struct{ table, name, definition string }{
+		{"videos", "duration_sec", "REAL NOT NULL DEFAULT 0"},
+		{"videos", "width", "INTEGER NOT NULL DEFAULT 0"},
+		{"videos", "height", "INTEGER NOT NULL DEFAULT 0"},
+		{"comments", "parent_id", "INTEGER NOT NULL DEFAULT 0"},
+		{"comments", "reply_to", "TEXT NOT NULL DEFAULT ''"},
+		{"system_config", "moderation_words", "TEXT NOT NULL DEFAULT ''"},
+		{"system_config", "max_duration_sec", "INTEGER NOT NULL DEFAULT 14400"},
+		{"system_config", "max_width", "INTEGER NOT NULL DEFAULT 7680"},
+		{"system_config", "max_height", "INTEGER NOT NULL DEFAULT 4320"},
+	} {
+		if err := ensureSQLiteColumn(db, column.table, column.name, column.definition); err != nil {
+			_ = db.Close()
+			return fmt.Errorf("升级 SQLite 数据表失败: %w", err)
+		}
+	}
+	// FTS5 is optional: when the SQLite build lacks it, search falls back to LIKE.
+	if _, err := db.Exec(`CREATE VIRTUAL TABLE IF NOT EXISTS videos_fts USING fts5(
+		title, description, uploader, category, fcv_id, uuid, video_filename,
+		tokenize='unicode61'
+	)`); err != nil {
+		log.Printf("警告: SQLite FTS5 不可用，搜索将回退到 LIKE: %v", err)
+	}
 	_ = os.Chmod(path, 0600)
 	s.db = db
 	return nil
+}
+
+func ensureSQLiteColumn(db *sql.DB, table, column, definition string) error {
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return err
+	}
+	found := false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == column {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if found {
+		return nil
+	}
+	_, err = db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + definition)
+	return err
 }
 
 func (s *Store) databaseInitializedLocked() (bool, error) {
@@ -279,8 +426,9 @@ func (s *Store) writeVideosLocked(tx *sql.Tx) error {
 		fcv_id, uuid, video_filename, cover_filename, title, description, uploader,
 		upload_time, user_id, play_count, like_count, favorite_count, comment_count,
 		views_per_day, video_storage_type, video_url, cover_storage_type, cover_url,
-		video_size, cover_size, created_at, updated_at, category, coin_count
-	) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		video_size, cover_size, created_at, updated_at, category, coin_count,
+		duration_sec, width, height
+	) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -305,7 +453,7 @@ func (s *Store) writeVideosLocked(tx *sql.Tx) error {
 			v.Description, v.Uploader, v.UploadTime, v.UserID, v.PlayCount, v.LikeCount,
 			v.FavoriteCount, v.CommentCount, v.ViewsPerDay, v.VideoStorageType, v.VideoURL,
 			v.CoverStorageType, v.CoverURL, v.VideoSize, v.CoverSize, v.CreatedAt,
-			v.UpdatedAt, v.Category, v.CoinCount); err != nil {
+			v.UpdatedAt, v.Category, v.CoinCount, v.DurationSec, v.Width, v.Height); err != nil {
 			return err
 		}
 		for _, userID := range v.LikedBy {
@@ -324,6 +472,92 @@ func (s *Store) writeVideosLocked(tx *sql.Tx) error {
 			}
 		}
 	}
+	return s.writeVideoFTSLocked(tx)
+}
+
+// ftsSpacedText separates CJK characters so that the unicode61 tokenizer can
+// index Chinese text without an external segmenter. ASCII words stay whole.
+func ftsSpacedText(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		if isCJK(r) {
+			b.WriteByte(' ')
+			b.WriteRune(r)
+			b.WriteByte(' ')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func isCJK(r rune) bool {
+	return (r >= 0x2E80 && r <= 0x9FFF) || (r >= 0xAC00 && r <= 0xD7AF) ||
+		(r >= 0xF900 && r <= 0xFAFF) || (r >= 0x3040 && r <= 0x30FF)
+}
+
+func ftsQueryString(query string) string {
+	fields := strings.FieldsFunc(query, func(r rune) bool {
+		return !(unicode.IsLetter(r) || unicode.IsDigit(r) || isCJK(r))
+	})
+	terms := make([]string, 0, len(fields)*2)
+	for _, field := range fields {
+		for _, r := range field {
+			if isCJK(r) {
+				terms = append(terms, `"`+string(r)+`"`)
+			}
+		}
+		if !containsCJK(field) {
+			terms = append(terms, `"`+strings.ReplaceAll(field, `"`, `""`)+`"*`)
+			continue
+		}
+		// Mixed ASCII + CJK field: index ASCII chunks as prefix tokens too.
+		chunk := strings.Builder{}
+		flush := func() {
+			if chunk.Len() > 0 {
+				terms = append(terms, `"`+strings.ReplaceAll(chunk.String(), `"`, `""`)+`"*`)
+				chunk.Reset()
+			}
+		}
+		for _, r := range field {
+			if isCJK(r) {
+				flush()
+			} else {
+				chunk.WriteRune(r)
+			}
+		}
+		flush()
+	}
+	return strings.Join(terms, " ")
+}
+
+func containsCJK(text string) bool {
+	for _, r := range text {
+		if isCJK(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) writeVideoFTSLocked(tx *sql.Tx) error {
+	if _, err := tx.Exec(`DELETE FROM videos_fts`); err != nil {
+		// The table is optional (SQLite build without FTS5); leave LIKE fallback.
+		return nil
+	}
+	stmt, err := tx.Prepare(`INSERT INTO videos_fts(
+		title, description, uploader, category, fcv_id, uuid, video_filename
+	) VALUES(?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return nil
+	}
+	defer stmt.Close()
+	for _, v := range s.videos {
+		if _, err := stmt.Exec(ftsSpacedText(v.Title), ftsSpacedText(v.Description),
+			ftsSpacedText(v.Uploader), ftsSpacedText(v.Category), v.FCVID, v.UUID, v.VideoFilename); err != nil {
+			return nil
+		}
+	}
 	return nil
 }
 
@@ -334,8 +568,8 @@ func (s *Store) writeCommentsLocked(tx *sql.Tx) error {
 		}
 	}
 	commentStmt, err := tx.Prepare(`INSERT INTO comments(
-		video_filename, id, user_id, username, comment_text, comment_time, likes
-	) VALUES(?, ?, ?, ?, ?, ?, ?)`)
+		video_filename, id, user_id, username, comment_text, comment_time, likes, parent_id, reply_to
+	) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -347,7 +581,7 @@ func (s *Store) writeCommentsLocked(tx *sql.Tx) error {
 	defer likeStmt.Close()
 	for filename, list := range s.comments {
 		for _, c := range list {
-			if _, err := commentStmt.Exec(filename, c.ID, c.UserID, c.Username, c.Text, c.CreatedAt, c.Likes); err != nil {
+			if _, err := commentStmt.Exec(filename, c.ID, c.UserID, c.Username, c.Text, c.CreatedAt, c.Likes, c.ParentID, c.ReplyTo); err != nil {
 				return err
 			}
 			for _, userID := range c.LikedBy {
@@ -363,10 +597,13 @@ func (s *Store) writeCommentsLocked(tx *sql.Tx) error {
 func (s *Store) writeConfigLocked(tx *sql.Tx) error {
 	dav := s.config.WebDAV
 	coins := s.config.Coins
+	moderation := s.config.Moderation
+	moderation.Normalize()
 	_, err := tx.Exec(`INSERT INTO system_config(
 		id, title, webdav_enabled, webdav_url, webdav_username, webdav_password,
-		webdav_root, webdav_public_url, checkin_min, checkin_max, tip_cost
-	) VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		webdav_root, webdav_public_url, checkin_min, checkin_max, tip_cost,
+		moderation_words, max_duration_sec, max_width, max_height
+	) VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		title = excluded.title,
 		webdav_enabled = excluded.webdav_enabled,
@@ -377,9 +614,14 @@ func (s *Store) writeConfigLocked(tx *sql.Tx) error {
 		webdav_public_url = excluded.webdav_public_url,
 		checkin_min = excluded.checkin_min,
 		checkin_max = excluded.checkin_max,
-		tip_cost = excluded.tip_cost`,
+		tip_cost = excluded.tip_cost,
+		moderation_words = excluded.moderation_words,
+		max_duration_sec = excluded.max_duration_sec,
+		max_width = excluded.max_width,
+		max_height = excluded.max_height`,
 		s.config.Title, boolToInt(dav.Enabled), dav.URL, dav.Username, dav.Password, dav.Root,
-		dav.PublicURL, coins.CheckinMin, coins.CheckinMax, coins.TipCost)
+		dav.PublicURL, coins.CheckinMin, coins.CheckinMax, coins.TipCost,
+		strings.Join(moderation.SensitiveWords, "\n"), moderation.MaxDurationSec, moderation.MaxWidth, moderation.MaxHeight)
 	return err
 }
 
@@ -470,7 +712,7 @@ func (s *Store) loadVideosFromDatabaseLocked() error {
 	rows, err := s.db.Query(`SELECT fcv_id, uuid, video_filename, cover_filename, title, description,
 		uploader, upload_time, user_id, play_count, like_count, favorite_count, comment_count,
 		views_per_day, video_storage_type, video_url, cover_storage_type, cover_url, video_size,
-		cover_size, created_at, updated_at, category, coin_count FROM videos ORDER BY rowid`)
+		cover_size, created_at, updated_at, category, coin_count, duration_sec, width, height FROM videos ORDER BY rowid`)
 	if err != nil {
 		return err
 	}
@@ -480,7 +722,7 @@ func (s *Store) loadVideosFromDatabaseLocked() error {
 			&v.Description, &v.Uploader, &v.UploadTime, &v.UserID, &v.PlayCount, &v.LikeCount,
 			&v.FavoriteCount, &v.CommentCount, &v.ViewsPerDay, &v.VideoStorageType,
 			&v.VideoURL, &v.CoverStorageType, &v.CoverURL, &v.VideoSize, &v.CoverSize,
-			&v.CreatedAt, &v.UpdatedAt, &v.Category, &v.CoinCount); err != nil {
+			&v.CreatedAt, &v.UpdatedAt, &v.Category, &v.CoinCount, &v.DurationSec, &v.Width, &v.Height); err != nil {
 			rows.Close()
 			return err
 		}
@@ -518,12 +760,33 @@ func (s *Store) loadVideosFromDatabaseLocked() error {
 	if err := loadUsers("video_favorites", func(v *Video, id string) { v.FavoritedBy = append(v.FavoritedBy, id) }); err != nil {
 		return err
 	}
-	return loadUsers("video_tips", func(v *Video, id string) { v.TippedBy = append(v.TippedBy, id) })
+	if err := loadUsers("video_tips", func(v *Video, id string) { v.TippedBy = append(v.TippedBy, id) }); err != nil {
+		return err
+	}
+	// Keep the full-text index in step with the authoritative videos table
+	// (including databases created before FTS5 was introduced).
+	if _, err := s.db.Exec(`DELETE FROM videos_fts`); err != nil {
+		return nil
+	}
+	stmt, err := s.db.Prepare(`INSERT INTO videos_fts(
+		title, description, uploader, category, fcv_id, uuid, video_filename
+	) VALUES(?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return nil
+	}
+	defer stmt.Close()
+	for _, v := range s.videos {
+		if _, err := stmt.Exec(ftsSpacedText(v.Title), ftsSpacedText(v.Description),
+			ftsSpacedText(v.Uploader), ftsSpacedText(v.Category), v.FCVID, v.UUID, v.VideoFilename); err != nil {
+			return nil
+		}
+	}
+	return nil
 }
 
 func (s *Store) loadCommentsFromDatabaseLocked() error {
 	s.comments = map[string][]Comment{}
-	rows, err := s.db.Query(`SELECT video_filename, id, user_id, username, comment_text, comment_time, likes
+	rows, err := s.db.Query(`SELECT video_filename, id, user_id, username, comment_text, comment_time, likes, parent_id, reply_to
 		FROM comments ORDER BY video_filename, id`)
 	if err != nil {
 		return err
@@ -536,7 +799,7 @@ func (s *Store) loadCommentsFromDatabaseLocked() error {
 	for rows.Next() {
 		var filename string
 		var c Comment
-		if err := rows.Scan(&filename, &c.ID, &c.UserID, &c.Username, &c.Text, &c.CreatedAt, &c.Likes); err != nil {
+		if err := rows.Scan(&filename, &c.ID, &c.UserID, &c.Username, &c.Text, &c.CreatedAt, &c.Likes, &c.ParentID, &c.ReplyTo); err != nil {
 			rows.Close()
 			return err
 		}
@@ -571,17 +834,21 @@ func (s *Store) loadCommentsFromDatabaseLocked() error {
 
 func (s *Store) loadConfigFromDatabaseLocked() error {
 	var (
-		title      string
-		enabledInt int
-		dav        WebDAVConfig
-		coins      CoinConfig
+		title        string
+		enabledInt   int
+		dav          WebDAVConfig
+		coins        CoinConfig
+		moderation   ModerationConfig
+		moderationJS string
 	)
 	err := s.db.QueryRow(`SELECT title, webdav_enabled, webdav_url, webdav_username,
-		webdav_password, webdav_root, webdav_public_url, checkin_min, checkin_max, tip_cost
+		webdav_password, webdav_root, webdav_public_url, checkin_min, checkin_max, tip_cost,
+		moderation_words, max_duration_sec, max_width, max_height
 		FROM system_config WHERE id = 1`).Scan(&title, &enabledInt, &dav.URL, &dav.Username,
-		&dav.Password, &dav.Root, &dav.PublicURL, &coins.CheckinMin, &coins.CheckinMax, &coins.TipCost)
+		&dav.Password, &dav.Root, &dav.PublicURL, &coins.CheckinMin, &coins.CheckinMax, &coins.TipCost,
+		&moderationJS, &moderation.MaxDurationSec, &moderation.MaxWidth, &moderation.MaxHeight)
 	if errors.Is(err, sql.ErrNoRows) {
-		s.config = SystemConfig{Title: "FoxCM", WebDAV: WebDAVConfig{Root: DefaultWebDAVRoot}, Coins: DefaultCoinConfig()}
+		s.config = SystemConfig{Title: "FoxCM", WebDAV: WebDAVConfig{Root: DefaultWebDAVRoot}, Coins: DefaultCoinConfig(), Moderation: DefaultModerationConfig()}
 		return nil
 	}
 	if err != nil {
@@ -601,7 +868,20 @@ func (s *Store) loadConfigFromDatabaseLocked() error {
 		log.Printf("警告: SQLite 中的金币配置无效，已恢复默认值")
 		coins = DefaultCoinConfig()
 	}
-	s.config = SystemConfig{Title: title, WebDAV: dav, Coins: coins}
+	for _, word := range strings.Split(moderationJS, "\n") {
+		if word = strings.TrimSpace(word); word != "" {
+			moderation.SensitiveWords = append(moderation.SensitiveWords, word)
+		}
+	}
+	if moderation.MaxDurationSec <= 0 && moderation.MaxWidth <= 0 && moderation.MaxHeight <= 0 {
+		moderation = DefaultModerationConfig()
+	}
+	moderation.Normalize()
+	if !moderation.Valid() {
+		log.Printf("警告: SQLite 中的内容审核配置无效，已恢复默认值")
+		moderation = DefaultModerationConfig()
+	}
+	s.config = SystemConfig{Title: title, WebDAV: dav, Coins: coins, Moderation: moderation}
 	return nil
 }
 

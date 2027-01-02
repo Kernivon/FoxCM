@@ -179,7 +179,7 @@ func (a *App) Router() *gin.Engine {
 	r.DELETE("/api/videos/:filename/comments/:id", a.requireAuth(), a.handleAPIDeleteComment)
 	r.POST("/api/videos/:filename/comments/:id/like", a.requireAuth(), a.handleAPIToggleCommentLike)
 	r.GET("/api/videos/:filename/danmaku", a.handleAPIDanmaku)
-	r.POST("/api/videos/:filename/danmaku", a.requireAuth(), a.rateLimit("danmaku", 20, 5), a.handleAPIAddDanmaku)
+	r.POST("/api/videos/:filename/danmaku", a.requireAuth(), a.rateLimit("danmaku", 60, 30), a.handleAPIAddDanmaku)
 	r.DELETE("/api/videos/:filename/danmaku/:id", a.requireAuth(), a.handleAPIDeleteDanmaku)
 	r.GET("/api/videos/:filename/events", a.handleVideoEvents)
 	r.GET("/api/videos/:filename/related", a.handleAPIRelated)
