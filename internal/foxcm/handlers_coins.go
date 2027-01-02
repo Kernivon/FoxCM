@@ -129,6 +129,11 @@ func (a *App) handleAPITipVideo(c *gin.Context) {
 		}
 		return
 	}
+	if video.UserID != "" && video.UserID != user.ID {
+		a.notify(video.UserID, "tip",
+			user.Username+" 给你的视频《"+video.Title+"》投了 "+itoa(cost)+" 枚狐币",
+			video.PlayURL(), user.ID, user.Username)
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"ok":         true,
 		"tipped":     true,

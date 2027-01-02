@@ -103,6 +103,15 @@ func (a *App) handlePlay(c *gin.Context) {
 	}
 	user, logged := a.currentUser(c)
 	comments := a.store.CommentsForVideo(filename)
+	topComments := make([]Comment, 0, len(comments))
+	replies := make(map[int][]Comment)
+	for _, comment := range comments {
+		if comment.ParentID > 0 {
+			replies[comment.ParentID] = append(replies[comment.ParentID], comment)
+		} else {
+			topComments = append(topComments, comment)
+		}
+	}
 	danmaku, _ := a.store.DanmakuForVideo(filename, 0)
 	playURL := video.MediaURL()
 	fallbackURL := video.MediaURL()
@@ -130,7 +139,9 @@ func (a *App) handlePlay(c *gin.Context) {
 		"TipCost":           a.store.Config().Coins.TipCost,
 		"CoinCount":         video.CoinCount,
 		"CanManage":         logged && canManageVideo(user, video),
-		"Comments":          comments,
+		"Comments":          topComments,
+		"Replies":           replies,
+		"CommentTotal":      len(comments),
 		"DanmakuCount":      len(danmaku),
 		"LoggedIn":          logged,
 		"UploaderURL":       uploaderURL,
@@ -140,7 +151,16 @@ func (a *App) handlePlay(c *gin.Context) {
 		"OGTitle":           video.Title,
 		"OGType":            "video.other",
 		"OGImage":           absoluteRequestURL(c, video.CoverURLPath()),
+		"OGVideo":           ogVideoURL(c, playURL),
+		"OEmbedURL":         absoluteRequestURL(c, "/oembed?url="+url.QueryEscape(absoluteRequestURL(c, video.PlayURL()))),
 	})
+}
+
+func ogVideoURL(c *gin.Context, playURL string) string {
+	if strings.HasPrefix(playURL, "http://") || strings.HasPrefix(playURL, "https://") {
+		return playURL
+	}
+	return absoluteRequestURL(c, playURL)
 }
 
 func (a *App) handleProfile(c *gin.Context) {

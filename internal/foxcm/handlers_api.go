@@ -1,12 +1,29 @@
 package foxcm
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 )
+
+func commentJSON(c Comment, viewer User) gin.H {
+	return gin.H{
+		"id":                c.ID,
+		"video_id":          c.VideoID,
+		"user_id":           c.UserID,
+		"username":          c.Username,
+		"text":              c.Text,
+		"created_at":        c.CreatedAt,
+		"likes":             c.Likes,
+		"liked":             c.IsLikedBy(viewer.ID),
+		"parent_id":         c.ParentID,
+		"reply_to_username": c.ReplyTo,
+		"can_delete":        viewer.ID != "" && (c.UserID == viewer.ID || viewer.IsAdmin),
+	}
+}
 
 func (a *App) handleAPIPlay(c *gin.Context) {
 	video, err := a.store.RecordPlay(c.Param("filename"))
@@ -43,6 +60,7 @@ func (a *App) handleAPIToggleVideoFavorite(c *gin.Context) {
 type commentPayload struct {
 	Text    string `json:"comment_text"`
 	TextAlt string `json:"text"`
+	ParentID int   `json:"parent_id"`
 }
 
 func (a *App) handleAPIAddComment(c *gin.Context) {
@@ -60,16 +78,38 @@ func (a *App) handleAPIAddComment(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, "评论不能为空且不能超过 500 个字符")
 		return
 	}
-	comment, err := a.store.AddComment(c.Param("filename"), user, text)
+	if err := a.checkUserText(text); err != nil {
+		apiError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	comment, err := a.store.AddReplyComment(c.Param("filename"), user, text, payload.ParentID)
 	if err != nil {
-		status := http.StatusInternalServerError
-		if err == errNotFound {
+		status := http.StatusBadRequest
+		if errors.Is(err, errNotFound) {
 			status = http.StatusNotFound
 		}
 		apiError(c, status, err.Error())
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"id": comment.ID})
+	if comment.ParentID > 0 {
+		video, _ := a.store.GetVideo(c.Param("filename"))
+		for _, parent := range a.store.CommentsForVideo(comment.VideoID) {
+			if parent.ID != comment.ParentID {
+				continue
+			}
+			if parent.UserID != "" && parent.UserID != user.ID {
+				excerpt := []rune(text)
+				if len(excerpt) > 60 {
+					excerpt = append(excerpt[:60], '…')
+				}
+				link := video.PlayURL() + "#comments"
+				a.notify(parent.UserID, "reply",
+					user.Username+" 回复了你的评论："+string(excerpt), link, user.ID, user.Username)
+			}
+			break
+		}
+	}
+	c.JSON(http.StatusCreated, gin.H{"id": comment.ID, "comment": commentJSON(comment, user)})
 }
 
 func (a *App) handleAPIDeleteComment(c *gin.Context) {

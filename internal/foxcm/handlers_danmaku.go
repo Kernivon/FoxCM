@@ -53,6 +53,10 @@ func (a *App) handleAPIAddDanmaku(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, "弹幕内容格式不正确")
 		return
 	}
+	if err := a.checkUserText(payload.Content); err != nil {
+		apiError(c, http.StatusBadRequest, err.Error())
+		return
+	}
 	item, err := a.store.AddDanmaku(c.Param("filename"), user, payload.Content, payload.Color, payload.Mode, payload.TimeSec)
 	if err != nil {
 		status := http.StatusInternalServerError
@@ -66,6 +70,9 @@ func (a *App) handleAPIAddDanmaku(c *gin.Context) {
 		return
 	}
 	video, _ := a.store.GetVideo(c.Param("filename"))
+	if a.events != nil {
+		a.events.publish(videoTopic(video.VideoFilename), "danmaku", danmakuJSON(item, video, User{}, false))
+	}
 	c.JSON(http.StatusCreated, gin.H{"item": danmakuJSON(item, video, user, true)})
 }
 
@@ -86,6 +93,11 @@ func (a *App) handleAPIDeleteDanmaku(c *gin.Context) {
 		}
 		apiError(c, status, err.Error())
 		return
+	}
+	if a.events != nil {
+		if video, ok := a.store.GetVideo(c.Param("filename")); ok {
+			a.events.publish(videoTopic(video.VideoFilename), "danmaku_delete", gin.H{"id": id})
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"deleted": true})
 }
