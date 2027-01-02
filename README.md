@@ -1,4 +1,4 @@
-# FoxCM 3.2.1
+# FoxCM 3.2.2
 
 FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与播放、搜索、点赞、收藏、分享、弹幕、狐币签到与投币、个人主页，以及带统计、编辑和存储管理能力的后台。上传者可以编辑或删除自己的作品，管理员保留全站管理权限。账号认证统一交给 [Cdifit](https://docs.cdifit.com)（密码登录、两步验证、OAuth），站点本身不保存用户密码。
 
@@ -13,7 +13,7 @@ FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与�
 - **弹幕**：登录用户可在播放页实时发送彩色弹幕（滚动或顶部停留），可切换显示、查看弹幕列表并删除自己发送的弹幕；视频上传者与管理员可删除该视频下的任意弹幕。弹幕随视频按时间轴展示，并适配 ArtPlayer 网页全屏。
 - **狐币**：每位用户拥有狐币余额，每日签到领取随机奖励并记录连续签到；观看者可为他人视频投币，每个视频限投一次，费用由后台配置并计入创作者余额；后台支持金币配置与流水的查看、搜索和筛选。
 - **后台管理**：概览统计；用户搜索、角色调整、狐币调整、受保护的删除；视频搜索、分类/标题/简介编辑、存储位置展示与删除；评论列表与删除；站点标题；WebDAV 配置、公开下载前缀与连接测试；金币发放配置与余额流水。
-- **统一前端**：`static/css/app.css` 提供统一的平面化样式、亮/暗色主题与组件样式；移动端使用 2 列视频网格与后台卡片式数据列表；`static/js/app.js` 负责交互；页面模板不写内联脚本或样式。
+- **统一前端**：`static/css/app.css` 提供统一的平面化样式、亮/暗色主题与组件样式；移动端使用 2 列视频网格与后台卡片式数据列表；`static/js/app.js` 通过全局 `window.FoxCM` 客户端统一封装 Ajax、CSRF、错误提示和加载态，编辑、删除、退出等表单异步提交；视频封面启用原生懒加载；CSS/JS 与播放器资源按版本号缓存，升级后立即失效旧资源。
 - **配置文件**：程序自动读取 `config.env`，支持环境变量覆盖，也可通过 `FOXCM_CONFIG` 指定任意路径。
 - **安全**：服务端内存会话、Signed Cookie、会话登录后轮换、CSRF 校验、登录/2FA 限流、管理员权限校验、上传大小与类型检查、CSP 等安全响应头。
 
@@ -145,7 +145,7 @@ go run ./cmd/foxcm -version
 
 ## 版本与发行包
 
-当前版本为 **3.2.1**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。各版本的详细变更记录见 [`CHANGELOG.md`](./CHANGELOG.md)。
+当前版本为 **3.2.2**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。各版本的详细变更记录见 [`CHANGELOG.md`](./CHANGELOG.md)。
 
 生成包含配置文件和运行资源的发行包：
 
@@ -153,23 +153,23 @@ go run ./cmd/foxcm -version
 # Windows PowerShell
 .\build-release.ps1
 # 或手动指定版本
-.\build-release.ps1 -Version 3.2.1
+.\build-release.ps1 -Version 3.2.2
 ```
 
 ```sh
 # Linux / macOS
 sh ./build-release.sh
 # 或手动指定版本
-sh ./build-release.sh 3.2.1
+sh ./build-release.sh 3.2.2
 ```
 
 构建脚本会交叉编译以下平台，输出到 `build/release/`：
 
 | 平台 | 架构 | 产物 |
 | --- | --- | --- |
-| Windows | amd64（64 位） | `foxcm-3.2.1-windows-amd64.zip` |
-| Linux | amd64（x86_64） | `foxcm-3.2.1-linux-amd64.tar.gz` |
-| Linux | arm64（aarch64） | `foxcm-3.2.1-linux-arm64.tar.gz` |
+| Windows | amd64（64 位） | `foxcm-3.2.2-windows-amd64.zip` |
+| Linux | amd64（x86_64） | `foxcm-3.2.2-linux-amd64.tar.gz` |
+| Linux | arm64（aarch64） | `foxcm-3.2.2-linux-arm64.tar.gz` |
 
 每个压缩包都包含可执行文件、**`config.env`**、`static/`（不含本地上传数据）、`templates/`、`VERSION`、`README.md` 与 `LICENSE`。同时生成 `SHA256SUMS.txt` 便于校验。解压后进入发行目录，按需编辑 `config.env` 再启动：
 
