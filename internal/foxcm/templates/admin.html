@@ -417,12 +417,9 @@
         <div class="form-group">
           <label class="form-label" for="edit-category">分类</label>
           <select class="form-control" id="edit-category" name="category">
-            <option value="生活">生活</option>
-            <option value="科技">科技</option>
-            <option value="娱乐">娱乐</option>
-            <option value="教育">教育</option>
-            <option value="音乐">音乐</option>
-            <option value="其他">其他</option>
+            {{range .Categories}}
+            <option value="{{.}}">{{.}}</option>
+            {{end}}
           </select>
         </div>
         <div class="form-group">

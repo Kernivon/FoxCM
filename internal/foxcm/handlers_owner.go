@@ -74,9 +74,21 @@ func (a *App) renderVideoEdit(c *gin.Context, status int, video Video, errMsg, t
 	if category == "" {
 		category = video.Category
 	}
+	categories := make([]string, 0, len(allowedCategories)+1)
+	categories = append(categories, allowedCategories...)
+	hasCategory := false
+	for _, item := range categories {
+		if item == category {
+			hasCategory = true
+			break
+		}
+	}
+	if category != "" && !hasCategory {
+		categories = append(categories, category)
+	}
 	a.renderPage(c, status, "edit.html", "编辑视频", gin.H{
 		"Video":           video,
-		"Categories":      allowedCategories,
+		"Categories":      categories,
 		"Error":           errMsg,
 		"FormTitle":       title,
 		"FormDescription": description,

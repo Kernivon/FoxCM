@@ -1509,7 +1509,16 @@
         const category = editForm.querySelector('[name="category"]');
         const description = editForm.querySelector('[name="description"]');
         if (title) title.value = video.title || '';
-        if (category) category.value = video.category || '其他';
+        if (category) {
+          const value = video.category || '其他';
+          if (!Array.from(category.options).some((option) => option.value === value)) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = value;
+            category.appendChild(option);
+          }
+          category.value = value;
+        }
         if (description) description.value = video.description || '';
         dialog.showModal();
         if (title) title.focus();

@@ -15,7 +15,9 @@ import (
 )
 
 func (a *App) handleAdminPage(c *gin.Context) {
-	a.renderPage(c, http.StatusOK, "admin.html", "管理后台", gin.H{})
+	a.renderPage(c, http.StatusOK, "admin.html", "管理后台", gin.H{
+		"Categories": allowedCategories,
+	})
 }
 
 func adminPaging(c *gin.Context) (int, int) {
