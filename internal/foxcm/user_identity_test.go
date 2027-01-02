@@ -50,12 +50,14 @@ func TestChineseDisplayNameUsesCdifitID(t *testing.T) {
 		t.Fatalf("legacy display-name URL: status %d location %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
-	raw, err := os.ReadFile(filepath.Join(site.app.cfg.DataDir, "users.json"))
-	if err != nil {
-		t.Fatalf("read users.json: %v", err)
+	persisted := NewStore(site.app.cfg.DataDir)
+	defer persisted.Close()
+	if err := persisted.Load(); err != nil {
+		t.Fatalf("reload SQLite store: %v", err)
 	}
-	if !strings.Contains(string(raw), `"id": "aNhE"`) || strings.Contains(string(raw), "cdifit_id") {
-		t.Fatalf("users.json did not store canonical id only: %s", raw)
+	stored, ok := persisted.UserByID("aNhE")
+	if !ok || stored.ID != "aNhE" {
+		t.Fatalf("SQLite store did not persist canonical cdifit id: %+v", stored)
 	}
 }
 
@@ -79,6 +81,7 @@ func TestMissingCdifitIDIsRejected(t *testing.T) {
 		t.Fatalf("login without provider identifier: err=%v", err)
 	}
 	store := NewStore(t.TempDir())
+	defer store.Close()
 	if _, err := store.UpsertCdifitUser(CdifitUser{ID: " ", Username: "No ID", Email: "no-id@example.com"}, nil); !errors.Is(err, errCdifitIDMissing) {
 		t.Fatalf("Upsert without identity: err=%v", err)
 	}
@@ -200,6 +203,7 @@ func TestLegacyUserDataMigratesToCdifitID(t *testing.T) {
 }`)
 
 	store := NewStore(dir)
+	defer store.Close()
 	if err := store.Load(); err != nil {
 		t.Fatalf("Load legacy data: %v", err)
 	}
@@ -236,48 +240,14 @@ func TestLegacyUserDataMigratesToCdifitID(t *testing.T) {
 		t.Fatalf("comment likes not migrated/deduplicated: %+v", comments)
 	}
 
-	// The on-disk format must no longer contain numeric legacy identities.
-	var rawUsers []map[string]json.RawMessage
-	readIdentityFixture(t, dir, "users.json", &rawUsers)
-	for i, raw := range rawUsers {
-		var id string
-		if err := json.Unmarshal(raw["id"], &id); err != nil || id == "" {
-			t.Fatalf("users[%d].id is not a string identity: %s (%v)", i, raw["id"], err)
-		}
-		if _, exists := raw["cdifit_id"]; exists {
-			t.Fatalf("users[%d] still has a separate cdifit_id field", i)
-		}
-	}
-	var rawVideos []map[string]json.RawMessage
-	readIdentityFixture(t, dir, "videos.json", &rawVideos)
-	for i, raw := range rawVideos {
-		var id string
-		if err := json.Unmarshal(raw["user_id"], &id); err != nil || id == "" {
-			t.Fatalf("videos[%d].user_id is not a string identity: %s (%v)", i, raw["user_id"], err)
-		}
-		var likedBy []string
-		if err := json.Unmarshal(raw["liked_by"], &likedBy); err != nil {
-			t.Fatalf("videos[%d].liked_by is not string identities: %s (%v)", i, raw["liked_by"], err)
-		}
-	}
-	var rawComments map[string][]map[string]json.RawMessage
-	readIdentityFixture(t, dir, "comments.json", &rawComments)
-	for filename, list := range rawComments {
-		for i, raw := range list {
-			var id string
-			if err := json.Unmarshal(raw["user_id"], &id); err != nil || id == "" {
-				t.Fatalf("comments[%s][%d].user_id is not a string identity: %s (%v)", filename, i, raw["user_id"], err)
-			}
-		}
-	}
-
-	// Reloading migrated files is stable and keeps the same identities.
+	// The migrated SQLite store is authoritative and keeps string identities.
 	reloaded := NewStore(dir)
+	defer reloaded.Close()
 	if err := reloaded.Load(); err != nil {
 		t.Fatalf("reload migrated data: %v", err)
 	}
-	if _, ok := reloaded.UserByID("aNhE"); !ok {
-		t.Fatal("migrated identity did not survive reload")
+	if user, ok := reloaded.UserByID("aNhE"); !ok || user.ID != "aNhE" {
+		t.Fatal("migrated identity did not survive SQLite reload")
 	}
 	rv2 := identityVideo(t, reloaded, "two.mp4")
 	if rv2.UserID != "legacy-2" || rv2.LikeCount != 2 {

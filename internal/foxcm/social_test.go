@@ -101,6 +101,7 @@ func TestFavoriteAPIAndFavoritesPage(t *testing.T) {
 		t.Fatalf("favorite was not stored: %+v", stored)
 	}
 	reloaded := NewStore(site.app.cfg.DataDir)
+	defer reloaded.Close()
 	if err := reloaded.Load(); err != nil {
 		t.Fatalf("reload store: %v", err)
 	}

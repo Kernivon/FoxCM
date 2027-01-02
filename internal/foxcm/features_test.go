@@ -76,6 +76,7 @@ func TestStoredAvatarURLIsReplacedWithDirectCdifitEndpoint(t *testing.T) {
 	writeIdentityFixture(t, dir, "users.json", `[{"id":"aNhE","username":"北啊呢","email":"chinese@example.com","is_admin":true,"avatar_filename":"legacy-avatar.png","avatar_url":"https://old.example.com/media/avatars/proxy.png"}]`)
 
 	store := NewStore(dir)
+	defer store.Close()
 	store.SetCdifitBaseURL("https://www.cdifit.cn/")
 	if err := store.Load(); err != nil {
 		t.Fatalf("load stored user: %v", err)

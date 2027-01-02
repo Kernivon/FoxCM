@@ -409,6 +409,7 @@ func newTestSite(t *testing.T, cdifit *fakeCdifit, configure func(*AppConfig)) *
 	if err != nil {
 		t.Fatalf("newApp: %v", err)
 	}
+	t.Cleanup(app.Close)
 	srv := httptest.NewServer(app.Router())
 	t.Cleanup(srv.Close)
 	return &testSite{t: t, app: app, server: srv}
@@ -804,6 +805,7 @@ func TestLegacyDataCompatibility(t *testing.T) {
 	if err := store.Load(); err != nil {
 		t.Fatalf("load legacy data: %v", err)
 	}
+	defer store.Close()
 	cfg := store.Config()
 	if cfg.Title != "旧站点" || !cfg.WebDAV.Enabled || cfg.WebDAV.URL != "https://dav.example.com/dav" || cfg.WebDAV.Root != DefaultWebDAVRoot {
 		t.Fatalf("legacy config was not migrated: %+v", cfg)
@@ -812,12 +814,18 @@ func TestLegacyDataCompatibility(t *testing.T) {
 		t.Fatalf("legacy comments were not loaded: %+v", comments)
 	}
 
-	write("system.json", `{"title":"占位","webdav_video":{"enabled":true,"url":"WebDavUrl"},"webdav_cover":{"enabled":true,"url":"WebDavUrl"}}`)
-	store = NewStore(dir)
-	if err := store.Load(); err != nil {
+	store.Close()
+	invalidDir := t.TempDir()
+	invalidSystem := `{"title":"占位","webdav_video":{"enabled":true,"url":"WebDavUrl"},"webdav_cover":{"enabled":true,"url":"WebDavUrl"}}`
+	if err := os.WriteFile(filepath.Join(invalidDir, "system.json"), []byte(invalidSystem), 0600); err != nil {
+		t.Fatalf("write invalid system config: %v", err)
+	}
+	invalidStore := NewStore(invalidDir)
+	defer invalidStore.Close()
+	if err := invalidStore.Load(); err != nil {
 		t.Fatalf("load placeholder config: %v", err)
 	}
-	if store.Config().WebDAV.Enabled {
+	if invalidStore.Config().WebDAV.Enabled {
 		t.Fatalf("invalid legacy WebDAV config should be disabled on load")
 	}
 }
