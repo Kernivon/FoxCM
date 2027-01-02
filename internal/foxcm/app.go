@@ -138,6 +138,9 @@ func (a *App) Router() *gin.Engine {
 
 	r.GET("/", a.handleHome)
 	r.GET("/search", a.handleSearch)
+	r.GET("/topics", a.handleTopicsPage)
+	r.POST("/topics", a.requireAuth(), a.rateLimit("topic", 30, 10), a.handleCreateTopic)
+	r.GET("/topics/:name", a.handleTopicDetailPage)
 	r.GET("/play/:filename", a.handlePlay)
 	r.GET("/login", a.handleLoginPage)
 	r.POST("/login", a.handleLoginSubmit)
@@ -185,6 +188,8 @@ func (a *App) Router() *gin.Engine {
 	r.DELETE("/api/videos/:filename/danmaku/:id", a.requireAuth(), a.rateLimit("danmaku-mod", 30, 10), a.handleAPIDeleteDanmaku)
 	r.GET("/api/videos/:filename/events", a.handleVideoEvents)
 	r.GET("/api/videos/:filename/related", a.handleAPIRelated)
+	r.GET("/api/topics", a.handleAPITopics)
+	r.POST("/api/topics", a.requireAuth(), a.rateLimit("topic", 30, 10), a.handleCreateTopic)
 	r.GET("/api/videos/:filename/history", a.requireAuth(), a.handleAPIGetWatchHistory)
 	r.POST("/api/videos/:filename/history", a.requireAuth(), a.rateLimit("history", 600, 120), a.handleAPISaveWatchHistory)
 	r.POST("/api/videos/:filename/report", a.requireAuth(), a.rateLimit("report", 10, 3), a.handleAPIReport)

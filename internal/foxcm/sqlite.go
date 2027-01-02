@@ -218,6 +218,24 @@ var sqliteSchema = []string{
 		added_at TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (playlist_id, video_id)
 	)`,
+	`CREATE TABLE IF NOT EXISTS topics (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		name_key TEXT NOT NULL UNIQUE,
+		created_by TEXT NOT NULL DEFAULT '',
+		created_by_name TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE IF NOT EXISTS topic_links (
+		topic_id INTEGER NOT NULL,
+		target_type TEXT NOT NULL,
+		video_filename TEXT NOT NULL,
+		target_id TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (topic_id, target_type, video_filename, target_id)
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_topic_links_video ON topic_links(video_filename)`,
+	`CREATE INDEX IF NOT EXISTS idx_topic_links_target ON topic_links(target_type, video_filename, target_id)`,
 }
 
 func (s *Store) ensureDatabaseLocked() error {

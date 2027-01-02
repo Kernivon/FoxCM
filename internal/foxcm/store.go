@@ -100,7 +100,11 @@ func (s *Store) Load() error {
 		return err
 	}
 	if initialized {
-		return s.loadFromDatabaseLocked()
+		if err := s.loadFromDatabaseLocked(); err != nil {
+			return err
+		}
+		s.backfillTopicsLocked()
+		return nil
 	}
 	// One-time migration: import the legacy JSON files, normalise identities
 	// through the existing loaders, then commit the complete snapshot into
@@ -132,6 +136,7 @@ func (s *Store) Load() error {
 	if err := s.saveAllLocked(); err != nil {
 		return err
 	}
+	s.backfillTopicsLocked()
 	log.Printf("已将旧 JSON 数据迁移到 SQLite 数据库：%s（原 JSON 文件保留为备份）", filepath.Join(s.dataDir, sqliteDatabaseFile))
 	return nil
 }
@@ -958,7 +963,13 @@ func (s *Store) AddVideo(v Video) error {
 		}
 	}
 	s.videos = append(s.videos, v.Copy())
-	return s.saveVideosLocked()
+	if err := s.saveVideosLocked(); err != nil {
+		return err
+	}
+	if err := s.syncVideoTopicsLocked(v); err != nil {
+		log.Printf("同步视频话题失败: %v", err)
+	}
+	return nil
 }
 
 func (s *Store) UpdateVideo(filename, title, description, category string) (Video, error) {
@@ -981,6 +992,9 @@ func (s *Store) UpdateVideo(filename, title, description, category string) (Vide
 	s.videos[idx].UpdatedAt = nowString()
 	if err := s.saveVideosLocked(); err != nil {
 		return Video{}, err
+	}
+	if err := s.syncVideoTopicsLocked(s.videos[idx]); err != nil {
+		log.Printf("同步视频话题失败: %v", err)
 	}
 	return s.videos[idx].Copy(), nil
 }
@@ -1012,6 +1026,7 @@ func (s *Store) DeleteVideo(filename string) (Video, error) {
 		`DELETE FROM watch_history WHERE video_id = ?`,
 		`DELETE FROM playlist_videos WHERE video_id = ?`,
 		`DELETE FROM reports WHERE video_id = ?`,
+		`DELETE FROM topic_links WHERE video_filename = ?`,
 	} {
 		if _, err := s.db.Exec(query, v.VideoFilename); err != nil {
 			log.Printf("清理视频关联数据失败: %v", err)
@@ -1335,6 +1350,7 @@ func (s *Store) AddReplyComment(filename string, user User, text string, parentI
 	if err := s.saveVideosLocked(); err != nil {
 		return c, err
 	}
+	s.syncCommentTopicsLocked(filename, c, user)
 	return c, nil
 }
 
@@ -1372,6 +1388,7 @@ func (s *Store) DeleteComment(filename string, commentID int) (bool, error) {
 		marks := strings.TrimSuffix(strings.Repeat("?,", len(removedIDs)), ",")
 		args := append([]any{filename}, removedIDs...)
 		_, _ = s.db.Exec(`DELETE FROM reports WHERE target_type = 'comment' AND video_id = ? AND target_id IN (`+marks+`)`, args...)
+		_, _ = s.db.Exec(`DELETE FROM topic_links WHERE target_type = 'comment' AND video_filename = ? AND target_id IN (`+marks+`)`, args...)
 	}
 	if len(s.comments[filename]) == 0 {
 		delete(s.comments, filename)

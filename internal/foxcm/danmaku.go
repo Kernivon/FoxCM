@@ -126,6 +126,7 @@ func (s *Store) AddDanmaku(filename string, user User, content, color, mode stri
 		s.danmaku[videoFilename] = list[:len(list)-1]
 		return Danmaku{}, err
 	}
+	s.syncDanmakuTopicsLocked(videoFilename, item, user)
 	return item, nil
 }
 
@@ -165,6 +166,7 @@ func (s *Store) DeleteDanmaku(filename string, id int64, actor User) error {
 	}
 	if s.db != nil {
 		_, _ = s.db.Exec(`DELETE FROM reports WHERE target_type = 'danmaku' AND target_id = ?`, formatInt64(id))
+		_, _ = s.db.Exec(`DELETE FROM topic_links WHERE target_type = 'danmaku' AND target_id = ?`, formatInt64(id))
 	}
 	return nil
 }
@@ -209,6 +211,7 @@ func (s *Store) DeleteDanmakuByID(id int64, actor User) error {
 			}
 			if s.db != nil {
 				_, _ = s.db.Exec(`DELETE FROM reports WHERE target_type = 'danmaku' AND target_id = ?`, formatInt64(id))
+				_, _ = s.db.Exec(`DELETE FROM topic_links WHERE target_type = 'danmaku' AND target_id = ?`, formatInt64(id))
 			}
 			return nil
 		}

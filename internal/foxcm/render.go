@@ -3,9 +3,11 @@ package foxcm
 import (
 	"embed"
 	"fmt"
+	"html"
 	"html/template"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,17 +27,19 @@ var pageFiles = []string{
 	"index.html", "login.html", "play.html", "upload.html",
 	"search.html", "profile.html", "favorites.html", "edit.html",
 	"admin.html", "error.html", "history.html", "notifications.html",
-	"playlists.html", "playlist.html",
+	"playlists.html", "playlist.html", "topics.html", "topic.html",
 }
 
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
-		"formatBytes":   formatBytes,
-		"formatCount":   formatCount,
-		"timeAgo":       timeAgo,
-		"coinKindLabel": coinKindLabel,
-		"signedCoins":   signedCoins,
-		"appVersion":    func() string { return Version },
+		"formatBytes":     formatBytes,
+		"formatCount":     formatCount,
+		"timeAgo":         timeAgo,
+		"coinKindLabel":   coinKindLabel,
+		"signedCoins":     signedCoins,
+		"appVersion":      func() string { return Version },
+		"renderTopicText": renderTopicText,
+		"topicURL":        func(name string) string { return "/topics/" + url.PathEscape(name) },
 		"initial": func(s string) string {
 			r := []rune(strings.TrimSpace(s))
 			if len(r) == 0 {
@@ -44,6 +48,43 @@ func templateFuncs() template.FuncMap {
 			return string(r[0])
 		},
 	}
+}
+
+// renderTopicText escapes plain text and turns #话题 occurrences into links to
+// the topic page. It is used for video descriptions, comments and mentions.
+func renderTopicText(text string) template.HTML {
+	runes := []rune(text)
+	var b strings.Builder
+	last := 0
+	for i := 0; i < len(runes); {
+		if runes[i] != '#' && runes[i] != '＃' {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(runes) && topicNameRune(runes[j]) {
+			j++
+		}
+		if j == i+1 {
+			i++
+			continue
+		}
+		name, _, ok := normalizeTopicInput(string(runes[i+1 : j]))
+		if !ok {
+			i = j
+			continue
+		}
+		b.WriteString(html.EscapeString(string(runes[last:i])))
+		b.WriteString(`<a class="topic-link" href="/topics/`)
+		b.WriteString(html.EscapeString(url.PathEscape(name)))
+		b.WriteString(`">#`)
+		b.WriteString(html.EscapeString(name))
+		b.WriteString(`</a>`)
+		last = j
+		i = j
+	}
+	b.WriteString(html.EscapeString(string(runes[last:])))
+	return template.HTML(b.String())
 }
 
 func newViewRenderer(templateDir string) (*ViewRenderer, error) {

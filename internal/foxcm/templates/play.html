@@ -20,7 +20,7 @@
           {{if .LoggedIn}}
             <form class="danmaku-form" id="danmaku-form">
               <label class="sr-only" for="danmaku-input">弹幕内容</label>
-              <input class="form-control danmaku-input" id="danmaku-input" name="content" maxlength="80" autocomplete="off" placeholder="发一条友善的弹幕吧…" required>
+        <input class="form-control danmaku-input" id="danmaku-input" name="content" maxlength="80" autocomplete="off" placeholder="发一条友善的弹幕吧…（可用 #话题）" required>
               <div class="danmaku-options">
                 <fieldset class="danmaku-colors">
                   <legend class="sr-only">弹幕颜色</legend>
@@ -62,6 +62,11 @@
               <span class="badge badge-soft">{{formatBytes .Video.VideoSize}}</span>
             </div>
             <h1>{{.Video.Title}}</h1>
+            {{if .VideoTopics}}
+            <div class="topic-chips" aria-label="话题">
+              {{range .VideoTopics}}<a class="topic-chip" href="{{topicURL .Name}}">#{{.Name}}</a>{{end}}
+            </div>
+            {{end}}
             <div class="video-meta video-meta-lg">
               <a href="{{.UploaderURL}}" class="meta-uploader">{{.Video.Uploader}}</a>
               <span class="dot">·</span>
@@ -142,7 +147,7 @@
           </div>
         {{end}}
         <div class="video-description">
-          {{if .Video.Description}}{{.Video.Description}}{{else}}暂无简介。{{end}}
+          {{if .Video.Description}}{{renderTopicText .Video.Description}}{{else}}暂无简介。{{end}}
         </div>
         <div class="video-report-row">
           <button type="button" class="link-btn link-danger" id="report-video-button" data-video="{{.Video.PublicID}}" data-csrf="{{.CSRF}}" data-logged-in="{{.LoggedIn}}">举报这个视频</button>
@@ -163,7 +168,7 @@
               {{if .CurrentUser.AvatarURLPath}}<img class="avatar avatar-md avatar-img" src="{{.CurrentUser.AvatarURLPath}}" alt="" referrerpolicy="no-referrer">{{end}}
             </span>
             <div class="comment-form-main">
-              <textarea class="form-control" id="comment-text" name="comment_text" rows="2" maxlength="500" placeholder="说点什么吧，友善的评论更受欢迎…" required data-count-target="#comment-count"></textarea>
+              <textarea class="form-control" id="comment-text" name="comment_text" rows="2" maxlength="500" placeholder="说点什么吧，友善的评论更受欢迎…（可用 #话题）" required data-count-target="#comment-count"></textarea>
               <div class="comment-form-foot">
                 <span class="form-hint"><span id="comment-count">0</span>/500</span>
                 <button type="submit" class="btn btn-primary btn-sm" data-submit-button>发表评论</button>
@@ -190,7 +195,7 @@
                   {{if eq .UserID $.Video.UserID}}<span class="badge badge-soft">UP主</span>{{end}}
                   <span class="comment-time">{{timeAgo .CreatedAt}}</span>
                 </div>
-                <p class="comment-text">{{if .ReplyTo}}<span class="reply-to">回复 @{{.ReplyTo}}：</span>{{end}}{{.Text}}</p>
+                <p class="comment-text">{{if .ReplyTo}}<span class="reply-to">回复 @{{.ReplyTo}}：</span>{{end}}{{renderTopicText .Text}}</p>
                 <div class="comment-actions">
                   {{if $.LoggedIn}}
                     <button type="button" class="link-btn js-like-comment{{if .IsLikedBy $.CurrentUser.ID}} is-liked{{end}}" data-id="{{.ID}}" data-liked="{{.IsLikedBy $.CurrentUser.ID}}" aria-pressed="{{.IsLikedBy $.CurrentUser.ID}}">
@@ -223,7 +228,7 @@
                           {{if eq .UserID $.Video.UserID}}<span class="badge badge-soft">UP主</span>{{end}}
                           <span class="comment-time">{{timeAgo .CreatedAt}}</span>
                         </div>
-                        <p class="comment-text">{{if .ReplyTo}}<span class="reply-to">回复 @{{.ReplyTo}}：</span>{{end}}{{.Text}}</p>
+                <p class="comment-text">{{if .ReplyTo}}<span class="reply-to">回复 @{{.ReplyTo}}：</span>{{end}}{{renderTopicText .Text}}</p>
                         <div class="comment-actions">
                           {{if $.LoggedIn}}
                             <button type="button" class="link-btn js-like-comment{{if .IsLikedBy $.CurrentUser.ID}} is-liked{{end}}" data-id="{{.ID}}" data-liked="{{.IsLikedBy $.CurrentUser.ID}}" aria-pressed="{{.IsLikedBy $.CurrentUser.ID}}">

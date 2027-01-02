@@ -131,6 +131,7 @@ func (a *App) handlePlay(c *gin.Context) {
 	}
 	a.renderPage(c, http.StatusOK, "play.html", video.Title, gin.H{
 		"Video":             video,
+		"VideoTopics":       a.store.TopicsForVideo(filename),
 		"VideoPlayURL":      playURL,
 		"VideoFallbackURL":  fallbackURL,
 		"Liked":             logged && video.IsLikedBy(user.ID),

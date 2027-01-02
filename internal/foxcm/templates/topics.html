@@ -1,0 +1,55 @@
+{{define "content"}}
+<section class="page-section container topics-page">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">TOPICS</span>
+      <h1>话题</h1>
+      <p>在视频标题、简介、评论或弹幕里写 #话题 即可引用或创建话题，每个话题都有自己的聚合页。</p>
+    </div>
+    {{if .LoggedIn}}<a href="/upload" class="btn btn-secondary">上传视频</a>{{end}}
+  </div>
+
+  <div class="topics-toolbar">
+    <form class="search-panel card topics-search" action="/topics" method="get" role="search">
+      <div class="search-panel-input">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <input class="form-control" type="search" name="q" value="{{.Query}}" maxlength="100" placeholder="搜索话题…" aria-label="搜索话题">
+      </div>
+      <button type="submit" class="btn btn-secondary">搜索</button>
+    </form>
+    {{if .LoggedIn}}
+    <form class="playlist-create-form topic-create-form" id="topic-create-form" action="/topics" method="post" data-csrf="{{.CSRF}}">
+      <div class="form-row">
+        <label for="topic-name-input">创建话题</label>
+        <input type="text" id="topic-name-input" name="name" maxlength="24" placeholder="例如：周末补番（也可写作 #周末补番）" required>
+      </div>
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      <div class="form-row form-row-inline">
+        <span class="form-hint">话题名称支持中文、字母、数字、下划线和短横线，最多 24 个字符。</span>
+        <button type="submit" class="btn btn-primary">创建话题</button>
+      </div>
+    </form>
+    {{else}}
+    <p class="form-hint topic-login-hint">登录后可以直接创建话题；在评论或弹幕中写 <strong>#话题</strong> 也会自动创建。</p>
+    {{end}}
+  </div>
+
+  {{if .Topics}}
+    <div class="topic-grid">
+      {{range .Topics}}
+        <article class="card topic-card">
+          <h2 class="topic-card-title"><a class="topic-link" href="{{topicURL .Name}}">#{{.Name}}</a></h2>
+          <p class="topic-card-meta">{{.VideoCount}} 个视频 · {{.CommentCount}} 条评论 · {{.DanmakuCount}} 条弹幕</p>
+          <p class="topic-card-sub">{{if .CreatedByName}}由 {{.CreatedByName}} 创建{{else}}系统收录{{end}} · {{timeAgo .CreatedAt}}</p>
+        </article>
+      {{end}}
+    </div>
+  {{else}}
+    <div class="empty-state">
+      <span class="empty-star" aria-hidden="true">#</span>
+      <h3>{{if .Query}}没有找到匹配的话题{{else}}还没有话题{{end}}</h3>
+      <p>{{if .Query}}换一个关键词试试，或者直接创建这个话题。{{else}}在上传视频、发表评论或发送弹幕时写 #话题，就会自动创建并关联到这里。{{end}}</p>
+    </div>
+  {{end}}
+</section>
+{{end}}

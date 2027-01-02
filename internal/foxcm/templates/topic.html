@@ -1,0 +1,58 @@
+{{define "content"}}
+<section class="page-section container topic-page">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">TOPIC</span>
+      <h1>#{{.Topic.Name}}</h1>
+      <p>{{.Topic.VideoCount}} 个视频 · {{.Topic.CommentCount}} 条评论 · {{.Topic.DanmakuCount}} 条弹幕{{if .Topic.CreatedByName}} · 由 {{.Topic.CreatedByName}} 创建{{end}} · {{timeAgo .Topic.CreatedAt}}</p>
+    </div>
+    <div class="heading-actions">
+      <a href="/topics" class="btn btn-secondary">全部话题</a>
+      {{if .LoggedIn}}<a href="/upload" class="btn btn-primary">上传视频参与话题</a>{{end}}
+    </div>
+  </div>
+
+  <section class="topic-section">
+    <div class="section-head">
+      <h2>相关视频 <span class="count-pill">{{.Topic.VideoCount}}</span></h2>
+    </div>
+    {{if .Videos}}
+      <div class="video-grid">
+        {{range .Videos}}{{template "videoCard" .}}{{end}}
+      </div>
+    {{else}}
+      <div class="empty-state">
+        <span class="empty-star" aria-hidden="true">#</span>
+        <h3>还没有视频使用这个话题</h3>
+        <p>上传视频时在标题或简介里写 #{{.Topic.Name}}，或者在评论、弹幕中使用它。</p>
+        {{if .LoggedIn}}<div class="empty-actions"><a href="/upload" class="btn btn-primary">上传视频</a></div>{{end}}
+      </div>
+    {{end}}
+  </section>
+
+  <section class="topic-section">
+    <div class="section-head">
+      <h2>相关讨论 <span class="count-pill">{{.Topic.CommentCount}}</span> 评论 · <span class="count-pill">{{.Topic.DanmakuCount}}</span> 弹幕</h2>
+    </div>
+    {{if .Mentions}}
+      <div class="topic-mentions">
+        {{range .Mentions}}
+          <article class="card topic-mention">
+            <div class="topic-mention-head">
+              <span class="badge badge-soft">{{if eq .Kind "comment"}}评论{{else}}弹幕{{end}}</span>
+              <strong>{{.Username}}</strong>
+              <span class="topic-mention-time">{{timeAgo .Time}}</span>
+            </div>
+            <p class="topic-mention-text">{{renderTopicText .Text}}</p>
+            <div class="topic-mention-foot">
+              <a class="link-btn" href="/play/{{.VideoID}}">{{if .VideoTitle}}{{.VideoTitle}}{{else}}{{.VideoFilename}}{{end}}</a>
+            </div>
+          </article>
+        {{end}}
+      </div>
+    {{else}}
+      <p class="form-hint">还没有评论或弹幕提到这个话题，来发表第一条讨论吧。</p>
+    {{end}}
+  </section>
+</section>
+{{end}}

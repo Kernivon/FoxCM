@@ -2040,3 +2040,33 @@ dialog.playlist-modal h3, dialog.report-modal h3 { margin: 0; font-size: 1rem; }
   .comment-replies { margin-left: 12px; }
   .related-list { max-height: 360px; }
 }
+
+/* ---- Topics -------------------------------------------------------------- */
+.topic-link { color: var(--brand); text-decoration: none; font-weight: 600; }
+.topic-link:hover { text-decoration: underline; }
+.topic-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.topic-chip { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--brand); font-size: 0.8rem; font-weight: 600; text-decoration: none; }
+.topic-chip:hover { border-color: var(--brand); background: var(--brand-soft, var(--surface-2)); }
+.topics-toolbar { display: grid; gap: 14px; margin-bottom: 22px; }
+.topics-search { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+.topics-search .search-panel-input { flex: 1 1 auto; min-width: 0; }
+.topics-search .form-control { width: 100%; }
+.topics-toolbar .playlist-create-form { margin: 0; }
+.topic-login-hint { margin: 0; }
+.topic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+.topic-card { padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; }
+.topic-card-title { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.topic-card-meta { margin: 0; color: var(--text-2); font-size: 0.84rem; }
+.topic-card-sub { margin: 0; color: var(--text-3); font-size: 0.78rem; }
+.topic-section { margin-top: 26px; }
+.topic-mentions { display: grid; gap: 12px; }
+.topic-mention { padding: 14px 18px; }
+.topic-mention-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.86rem; }
+.topic-mention-time { color: var(--text-3); font-size: 0.78rem; }
+.topic-mention-text { margin: 8px 0; color: var(--text); line-height: 1.6; overflow-wrap: anywhere; }
+.topic-mention-foot { font-size: 0.8rem; }
+.topic-mention-foot a { padding: 0; }
+@media (max-width: 640px) {
+  .topics-search { flex-direction: column; align-items: stretch; }
+  .topic-grid { grid-template-columns: 1fr; }
+}

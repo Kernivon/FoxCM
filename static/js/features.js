@@ -150,6 +150,28 @@
     });
   }
 
+  // ---- Topics --------------------------------------------------------------
+  const topicCreateForm = document.getElementById('topic-create-form');
+  if (topicCreateForm) {
+    topicCreateForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const input = topicCreateForm.querySelector('[name="name"]');
+      const name = input ? String(input.value || '').trim() : '';
+      if (!name) { toast('请填写话题名称', 'error'); return; }
+      const button = topicCreateForm.querySelector('button[type="submit"]');
+      if (button) button.disabled = true;
+      try {
+        const data = await api('/api/topics', { method: 'POST', body: JSON.stringify({ name }) });
+        toast(data && data.existed ? `话题 #${data.topic.name} 已存在` : `已创建话题 #${data.topic.name}`, 'success');
+        const target = '/topics/' + encodeURIComponent(data.topic.name);
+        window.setTimeout(() => { window.location.href = target; }, 250);
+      } catch (error) {
+        toast(error.message || '创建失败', 'error');
+        if (button) button.disabled = false;
+      }
+    });
+  }
+
   document.addEventListener('click', async (event) => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
