@@ -239,6 +239,9 @@ func TestWebDAVProxyRedirectsAndDirectPlayback(t *testing.T) {
 	if !strings.Contains(csp, "img-src 'self' data: blob: https: http:") {
 		t.Fatalf("CSP must allow local cover previews via blob URLs: %q", csp)
 	}
+	if !strings.Contains(csp, "worker-src 'self' blob:") {
+		t.Fatalf("CSP must allow the danmaku layout worker blob: %q", csp)
+	}
 	for _, directive := range strings.Split(csp, ";") {
 		if strings.HasPrefix(strings.TrimSpace(directive), "media-src ") && strings.Contains(directive, "blob:") {
 			t.Fatalf("media-src must not include blob: %q", csp)
