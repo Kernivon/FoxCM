@@ -280,10 +280,6 @@ func (l *loginLimiter) allowed(key string) bool {
 		return true
 	}
 	cutoff := time.Now().Add(-l.window).Unix()
-	if _, err := l.db.Exec(`DELETE FROM login_attempts WHERE attempted_at <= ?`, cutoff); err != nil {
-		log.Printf("清理登录限流记录失败: %v", err)
-		return true
-	}
 	var count int
 	if err := l.db.QueryRow(`SELECT COUNT(*) FROM login_attempts WHERE key = ? AND attempted_at > ?`, key, cutoff).Scan(&count); err != nil {
 		log.Printf("读取登录限流记录失败: %v", err)
@@ -295,6 +291,11 @@ func (l *loginLimiter) allowed(key string) bool {
 func (l *loginLimiter) fail(key string) {
 	if l.db == nil {
 		return
+	}
+	// Table maintenance happens on failures only, keeping successful logins at
+	// a single counted query.
+	if _, err := l.db.Exec(`DELETE FROM login_attempts WHERE attempted_at <= ?`, time.Now().Add(-l.window).Unix()); err != nil {
+		log.Printf("清理登录限流记录失败: %v", err)
 	}
 	if _, err := l.db.Exec(`INSERT INTO login_attempts(key, attempted_at) VALUES(?, ?)`, key, time.Now().Unix()); err != nil {
 		log.Printf("写入登录限流记录失败: %v", err)

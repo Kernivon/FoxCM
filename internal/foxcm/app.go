@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	"errors"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -36,6 +35,8 @@ type App struct {
 
 	uploadsMu sync.Mutex
 	uploads   map[string]*pendingUpload
+
+	plays *playDeduper
 
 	ffmpegLookPath func(string) (string, error)
 	ffmpegRun      func(context.Context, string, ...string) error
@@ -82,6 +83,7 @@ func NewApp(cfg AppConfig) (*App, error) {
 		writeLimiter:   newActionRateLimiter(),
 		events:         newEventHub(),
 		uploads:        map[string]*pendingUpload{},
+		plays:          newPlayDeduper(30 * time.Minute),
 		ffmpegLookPath: lookupFFmpeg,
 		ffmpegRun:      runFFmpegCommand,
 		coinReward:     secureCoinReward,
@@ -114,7 +116,14 @@ func (a *App) Close() error {
 // Router 构建包含安全中间件、页面与 API 的 HTTP 路由。
 func (a *App) Router() *gin.Engine {
 	r := gin.New()
-	_ = r.SetTrustedProxies(nil)
+	if len(a.cfg.TrustedProxies) > 0 {
+		if err := r.SetTrustedProxies(a.cfg.TrustedProxies); err != nil {
+			log.Printf("警告: FOXCM_TRUSTED_PROXIES 配置无效，已回退为不信任任何代理: %v", err)
+			_ = r.SetTrustedProxies(nil)
+		}
+	} else {
+		_ = r.SetTrustedProxies(nil)
+	}
 	r.Use(gin.Logger(), gin.Recovery())
 	r.Use(a.securityHeaders())
 	r.Use(a.limitBody())
@@ -262,6 +271,11 @@ func (a *App) securityHeaders() gin.HandlerFunc {
 		// and styles stay locked to this origin; video/image hosts do not gain code
 		// execution privileges from these directives.
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' https: http:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+		// Only meaningful for HTTPS requests; plain-HTTP deployments would pin
+		// browsers to an unusable scheme.
+		if c.Request.TLS != nil {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
 		c.Next()
 	}
 }
@@ -327,8 +341,15 @@ func (a *App) csrfMiddleware() gin.HandlerFunc {
 		token := c.GetHeader("X-CSRF-Token")
 		if token == "" {
 			ct := c.GetHeader("Content-Type")
-			if strings.HasPrefix(ct, "application/x-www-form-urlencoded") || strings.HasPrefix(ct, "multipart/form-data") {
+			switch {
+			case strings.HasPrefix(ct, "application/x-www-form-urlencoded"):
 				token = c.Request.PostFormValue("_csrf")
+			case strings.HasPrefix(ct, "multipart/form-data"):
+				// Bound the in-memory part so a large upload cannot be buffered
+				// twice; anything bigger spills to a temp file the handler reads.
+				if err := c.Request.ParseMultipartForm(1 << 20); err == nil {
+					token = c.Request.FormValue("_csrf")
+				}
 			}
 		}
 		if token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(sess.CSRFToken)) != 1 {
@@ -578,9 +599,5 @@ func safeNext(next string) string {
 }
 
 func clientKey(c *gin.Context, suffix string) string {
-	host := c.Request.RemoteAddr
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	return host + "|" + strings.ToLower(strings.TrimSpace(suffix))
+	return c.ClientIP() + "|" + strings.ToLower(strings.TrimSpace(suffix))
 }

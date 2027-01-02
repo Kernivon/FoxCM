@@ -49,8 +49,9 @@ go run ./cmd/foxcm
 | `FOXCM_DATA_DIR` | `./data` | 数据目录（SQLite 数据库 `foxcm.db`） |
 | `FOXCM_STATIC_DIR` | `./static` | 静态资源与本地上传目录 |
 | `FOXCM_TEMPLATE_DIR` | `./templates` | HTML 模板目录 |
-| `FOXCM_SESSION_SECRET` | 每次启动随机 | Cookie 签名密钥；固定值可让会话在重启后仍有效 |
+| `FOXCM_SESSION_SECRET` | 自动生成并保存到 `$FOXCM_DATA_DIR/session.secret` | Cookie 签名密钥；设置固定值可覆盖自动生成的密钥 |
 | `FOXCM_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
+| `FOXCM_TRUSTED_PROXIES` | 空（不信任任何代理） | 逗号分隔的反代地址或网段，填写后按 `X-Forwarded-For` 识别客户端 IP |
 | `FOXCM_BACKUP_DIR` | `$FOXCM_DATA_DIR/backups` | 在线备份目录（SQLite 快照与 `config.env` 副本） |
 | `FOXCM_BACKUP_INTERVAL` | `6h` | 自动备份间隔（Go duration，如 `30m`、`6h`；设为 `0` 关闭） |
 | `FOXCM_BACKUP_KEEP` | `7` | 备份目录中各自保留的最新数据库快照数与配置文件副本数 |

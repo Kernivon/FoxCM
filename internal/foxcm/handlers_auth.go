@@ -78,6 +78,8 @@ func (a *App) handleLoginSubmit(c *gin.Context) {
 		a.loginView(c, http.StatusBadRequest, false, email, next, "会话已过期，请重新登录")
 		return
 	}
+	// Credentials were accepted: forget earlier failures for this address.
+	a.limiter.reset(key)
 	a.completeLogin(c, result, next)
 }
 

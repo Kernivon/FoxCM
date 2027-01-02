@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,6 +31,10 @@ type AppConfig struct {
 	UploadDir    string
 	SessionKey   []byte
 	CookieSecure bool
+	// TrustedProxies lists reverse proxies whose X-Forwarded-For header is
+	// trusted. Empty means no proxy is trusted, so the client address is taken
+	// from the TCP connection.
+	TrustedProxies []string
 
 	// BackupDir receives periodic SQLite snapshots and copies of config.env.
 	// BackupInterval <= 0 disables the background backup loop.
@@ -62,18 +67,13 @@ func LoadAppConfig() (AppConfig, error) {
 		return AppConfig{}, err
 	}
 	staticDir := envOr("FOXCM_STATIC_DIR", "./static")
+	dataDir := envOr("FOXCM_DATA_DIR", "./data")
 	secret := os.Getenv("FOXCM_SESSION_SECRET")
 	if secret == "" {
-		// Sessions are kept in memory, so a per-process key is sufficient and
-		// avoids shipping a hard-coded secret. Set the env var for stable keys.
-		buf := make([]byte, 32)
-		if _, err := rand.Read(buf); err != nil {
-			panic(fmt.Errorf("generate session key: %w", err))
-		}
-		secret = base64.RawURLEncoding.EncodeToString(buf)
+		// A random key per process would silently invalidate every cookie on
+		// restart, so the generated key is persisted in the data directory.
+		secret = loadOrCreateSessionSecret(dataDir)
 	}
-
-	dataDir := envOr("FOXCM_DATA_DIR", "./data")
 	backupInterval, err := parseBackupInterval(envOr("FOXCM_BACKUP_INTERVAL", "6h"))
 	if err != nil {
 		return AppConfig{}, err
@@ -93,6 +93,7 @@ func LoadAppConfig() (AppConfig, error) {
 		UploadDir:          envOr("FOXCM_UPLOAD_DIR", filepath.Join(dataDir, "upload-staging")),
 		SessionKey:         []byte(secret),
 		CookieSecure:       envBool("FOXCM_COOKIE_SECURE", false),
+		TrustedProxies:     parseList(os.Getenv("FOXCM_TRUSTED_PROXIES")),
 		BackupDir:          envOr("FOXCM_BACKUP_DIR", filepath.Join(dataDir, "backups")),
 		BackupInterval:     backupInterval,
 		BackupKeep:         backupKeep,
@@ -104,6 +105,34 @@ func LoadAppConfig() (AppConfig, error) {
 		CdifitRedirectURI:  strings.TrimSpace(os.Getenv("CDIFIT_REDIRECT_URI")),
 	}
 	return cfg, nil
+}
+
+// sessionSecretFile holds the auto-generated cookie signing key so that
+// sessions survive a restart without requiring an environment variable.
+const sessionSecretFile = "session.secret"
+
+func loadOrCreateSessionSecret(dataDir string) string {
+	path := filepath.Join(dataDir, sessionSecretFile)
+	if data, err := os.ReadFile(path); err == nil {
+		if secret := strings.TrimSpace(string(data)); secret != "" {
+			return secret
+		}
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		panic(fmt.Errorf("generate session key: %w", err))
+	}
+	secret := base64.RawURLEncoding.EncodeToString(buf)
+	if err := os.MkdirAll(dataDir, 0755); err != nil {
+		log.Printf("警告: 无法创建数据目录 %s，本次启动使用临时会话密钥: %v", dataDir, err)
+		return secret
+	}
+	if err := os.WriteFile(path, []byte(secret+"\n"), 0600); err != nil {
+		log.Printf("警告: 无法写入会话密钥 %s，本次启动使用临时会话密钥: %v", path, err)
+		return secret
+	}
+	log.Printf("已生成会话密钥并保存到 %s（如需轮换请删除该文件）", path)
+	return secret
 }
 
 // parseBackupInterval accepts Go durations ("6h", "30m", "0") and plain
@@ -161,6 +190,7 @@ func applyConfigFile() error {
 	if err := os.Chdir(filepath.Dir(absolute)); err != nil {
 		return fmt.Errorf("切换至配置文件目录失败: %w", err)
 	}
+	log.Printf("已切换工作目录到配置文件所在目录：%s", filepath.Dir(absolute))
 	resolvedConfigFile = filepath.Join(filepath.Dir(absolute), filepath.Base(absolute))
 	return nil
 }
@@ -236,6 +266,17 @@ func envBool(key string, fallback bool) bool {
 	default:
 		return fallback
 	}
+}
+
+// parseList splits a comma-separated setting into trimmed, non-empty values.
+func parseList(raw string) []string {
+	out := []string{}
+	for _, item := range strings.Split(raw, ",") {
+		if value := strings.TrimSpace(item); value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
 }
 
 func parseAdminEmails(raw string) map[string]bool {
