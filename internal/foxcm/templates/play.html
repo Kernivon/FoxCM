@@ -109,6 +109,12 @@
                 <span>投币</span><span class="action-count">{{.Video.CoinCount}}</span>
               </a>
             {{end}}
+            {{if .LoggedIn}}
+            <button type="button" class="btn btn-ghost" id="playlist-button" data-video="{{.Video.PublicID}}" data-csrf="{{.CSRF}}" title="加入播放列表">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h12M4 12h8M4 18h8M17 13v6m-3-3h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              加入列表
+            </button>
+            {{end}}
             <button type="button" class="btn btn-ghost" id="share-button" data-share-open title="分享这个视频">
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1.2-1.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
               分享
@@ -138,12 +144,15 @@
         <div class="video-description">
           {{if .Video.Description}}{{.Video.Description}}{{else}}暂无简介。{{end}}
         </div>
+        <div class="video-report-row">
+          <button type="button" class="link-btn link-danger" id="report-video-button" data-video="{{.Video.PublicID}}" data-csrf="{{.CSRF}}" data-logged-in="{{.LoggedIn}}">举报这个视频</button>
+        </div>
       </article>
 
       <section class="card comments-card" id="comments">
         <div class="section-head section-head-tight">
           <div>
-            <h2>评论 <span class="count-pill">{{len .Comments}}</span></h2>
+            <h2>评论 <span class="count-pill">{{.CommentTotal}}</span></h2>
           </div>
         </div>
 
@@ -181,7 +190,7 @@
                   {{if eq .UserID $.Video.UserID}}<span class="badge badge-soft">UP主</span>{{end}}
                   <span class="comment-time">{{timeAgo .CreatedAt}}</span>
                 </div>
-                <p class="comment-text">{{.Text}}</p>
+                <p class="comment-text">{{if .ReplyTo}}<span class="reply-to">回复 @{{.ReplyTo}}：</span>{{end}}{{.Text}}</p>
                 <div class="comment-actions">
                   {{if $.LoggedIn}}
                     <button type="button" class="link-btn js-like-comment{{if .IsLikedBy $.CurrentUser.ID}} is-liked{{end}}" data-id="{{.ID}}" data-liked="{{.IsLikedBy $.CurrentUser.ID}}" aria-pressed="{{.IsLikedBy $.CurrentUser.ID}}">
@@ -192,6 +201,47 @@
                   {{end}}
                   {{if or $.IsAdmin (and $.LoggedIn (eq .UserID $.CurrentUser.ID))}}
                     <button type="button" class="link-btn link-danger js-delete-comment" data-id="{{.ID}}">删除</button>
+                  {{end}}
+                  {{if $.LoggedIn}}
+                    <button type="button" class="link-btn js-reply-comment" data-id="{{.ID}}" data-username="{{.Username}}">回复</button>
+                    {{if and (ne .UserID $.CurrentUser.ID) (not $.IsAdmin)}}
+                      <button type="button" class="link-btn link-danger js-report-comment" data-id="{{.ID}}" data-csrf="{{$.CSRF}}">举报</button>
+                    {{end}}
+                  {{end}}
+                </div>
+                <div class="comment-replies" data-replies-for="{{.ID}}">
+                  {{$parent := .}}
+                  {{range index $.Replies .ID}}
+                    <article class="comment-item comment-reply-item" data-comment-id="{{.ID}}">
+                      <span class="avatar-stack avatar-stack-sm">
+                        <span class="avatar avatar-sm avatar-fallback" aria-hidden="true">{{initial .Username}}</span>
+                        {{if .AvatarURL}}<img class="avatar avatar-sm avatar-img" src="{{.AvatarURL}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}
+                      </span>
+                      <div class="comment-body">
+                        <div class="comment-head">
+                          <strong>{{.Username}}</strong>
+                          {{if eq .UserID $.Video.UserID}}<span class="badge badge-soft">UP主</span>{{end}}
+                          <span class="comment-time">{{timeAgo .CreatedAt}}</span>
+                        </div>
+                        <p class="comment-text">{{if .ReplyTo}}<span class="reply-to">回复 @{{.ReplyTo}}：</span>{{end}}{{.Text}}</p>
+                        <div class="comment-actions">
+                          {{if $.LoggedIn}}
+                            <button type="button" class="link-btn js-like-comment{{if .IsLikedBy $.CurrentUser.ID}} is-liked{{end}}" data-id="{{.ID}}" data-liked="{{.IsLikedBy $.CurrentUser.ID}}" aria-pressed="{{.IsLikedBy $.CurrentUser.ID}}">
+                              <span aria-hidden="true">♥</span> <span class="comment-like-count">{{.Likes}}</span>
+                            </button>
+                            <button type="button" class="link-btn js-reply-comment" data-id="{{$parent.ID}}" data-username="{{.Username}}">回复</button>
+                            {{if and (ne .UserID $.CurrentUser.ID) (not $.IsAdmin)}}
+                              <button type="button" class="link-btn link-danger js-report-comment" data-id="{{.ID}}" data-csrf="{{$.CSRF}}">举报</button>
+                            {{end}}
+                          {{else}}
+                            <span class="link-btn is-static"><span aria-hidden="true">♥</span> {{.Likes}}</span>
+                          {{end}}
+                          {{if or $.IsAdmin (and $.LoggedIn (eq .UserID $.CurrentUser.ID))}}
+                            <button type="button" class="link-btn link-danger js-delete-comment" data-id="{{.ID}}">删除</button>
+                          {{end}}
+                        </div>
+                      </div>
+                    </article>
                   {{end}}
                 </div>
               </div>
@@ -231,6 +281,12 @@
           <div><dt>累计播放</dt><dd><span class="js-play-count">{{.Video.PlayCount}}</span> 次</dd></div>
           <div><dt>累计投币</dt><dd><strong>{{.Video.CoinCount}}</strong> 枚</dd></div>
         </dl>
+      </div>
+      <div class="card related-card">
+        <h3>相关推荐</h3>
+        <div id="related-list" class="related-list" data-video="{{.Video.PublicID}}">
+          <p class="related-empty form-hint">加载中…</p>
+        </div>
       </div>
     </aside>
   </div>
@@ -273,6 +329,60 @@
     <div class="modal-foot">
       <button type="button" class="btn btn-secondary" data-close-dialog>关闭</button>
     </div>
+  </div>
+</dialog>
+
+<dialog class="modal playlist-modal" id="playlist-dialog" aria-labelledby="playlist-dialog-title">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h2 id="playlist-dialog-title">加入播放列表</h2>
+        <p class="share-dialog-sub">选择要加入的播放列表</p>
+      </div>
+      <button type="button" class="icon-btn modal-close" data-close-dialog aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div id="playlist-dialog-list" class="playlist-dialog-list">
+        <p class="form-hint">加载中…</p>
+      </div>
+      <form id="playlist-quick-create" class="playlist-quick-create">
+        <input type="text" class="form-control" id="playlist-quick-name" maxlength="60" placeholder="新建播放列表并加入" required>
+        <button type="submit" class="btn btn-primary btn-sm">新建</button>
+      </form>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-secondary" data-close-dialog>完成</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal report-modal" id="report-dialog" aria-labelledby="report-dialog-title">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h2 id="report-dialog-title">提交举报</h2>
+        <p class="share-dialog-sub">请选择举报原因并补充说明</p>
+      </div>
+      <button type="button" class="icon-btn modal-close" data-close-dialog aria-label="关闭">×</button>
+    </div>
+    <form id="report-form" class="modal-body">
+      <label class="form-label" for="report-reason">举报原因</label>
+      <select class="form-control" id="report-reason" required>
+        <option value="spam">垃圾广告</option>
+        <option value="abuse">辱骂或攻击</option>
+        <option value="porn">色情低俗</option>
+        <option value="violence">暴力血腥</option>
+        <option value="infringement">侵权盗版</option>
+        <option value="other">其他</option>
+      </select>
+      <label class="form-label" for="report-detail">补充说明（可选）</label>
+      <textarea class="form-control" id="report-detail" maxlength="500" rows="3" placeholder="请描述具体问题…"></textarea>
+      <p class="form-hint" id="report-target-label"></p>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
+        <button type="submit" class="btn btn-primary">提交举报</button>
+      </div>
+    </form>
   </div>
 </dialog>
 {{end}}

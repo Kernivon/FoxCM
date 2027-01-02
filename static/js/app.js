@@ -837,6 +837,33 @@
 
     const commentForm = document.getElementById('comment-form');
     if (commentForm) {
+      let replyTarget = null;
+      const replyBanner = document.createElement('div');
+      replyBanner.className = 'comment-reply-banner';
+      replyBanner.hidden = true;
+      const replyBannerText = document.createElement('span');
+      const replyBannerCancel = document.createElement('button');
+      replyBannerCancel.type = 'button';
+      replyBannerCancel.className = 'link-btn';
+      replyBannerCancel.textContent = '取消回复';
+      replyBanner.append(replyBannerText, replyBannerCancel);
+      const replyTextarea = commentForm.querySelector('textarea[name="comment_text"]');
+      if (replyTextarea && replyTextarea.parentNode) replyTextarea.parentNode.insertBefore(replyBanner, replyTextarea);
+      replyBannerCancel.addEventListener('click', () => {
+        replyTarget = null;
+        replyBanner.hidden = true;
+        if (replyTextarea) replyTextarea.placeholder = '说点什么吧，友善的评论更受欢迎…';
+      });
+      commentForm.addEventListener('foxcm:reply', (event) => {
+        const detail = event.detail || {};
+        replyTarget = { id: detail.id, username: detail.username || '' };
+        replyBannerText.textContent = `回复 @${replyTarget.username}`;
+        replyBanner.hidden = false;
+        if (replyTextarea) {
+          replyTextarea.placeholder = `回复 @${replyTarget.username}：`;
+          replyTextarea.focus();
+        }
+      });
       commentForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         const textarea = commentForm.querySelector('textarea[name="comment_text"]');
@@ -848,9 +875,11 @@
         }
         setLoading(commentForm, true);
         try {
+          const payload = { comment_text: text };
+          if (replyTarget && replyTarget.id) payload.parent_id = Number(replyTarget.id);
           await api(`/api/videos/${encodedVideo}/comments`, {
             method: 'POST',
-            body: JSON.stringify({ comment_text: text }),
+            body: JSON.stringify(payload),
           });
           toast('评论已发布', 'success', 1800);
           window.setTimeout(() => window.location.reload(), 300);
@@ -895,6 +924,13 @@
           } finally {
             like.dataset.busy = 'false';
           }
+          return;
+        }
+        const replyButton = event.target.closest('.js-reply-comment');
+        if (replyButton && commentForm) {
+          commentForm.dispatchEvent(new CustomEvent('foxcm:reply', {
+            detail: { id: replyButton.dataset.id, username: replyButton.dataset.username || '' },
+          }));
         }
       });
     }
