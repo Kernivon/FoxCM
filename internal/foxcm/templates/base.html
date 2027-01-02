@@ -19,6 +19,9 @@
   {{if .OGTitle}}<meta name="twitter:title" content="{{.OGTitle}}">{{end}}
   {{if .MetaDescription}}<meta name="twitter:description" content="{{.MetaDescription}}">{{end}}
   {{if .OGImage}}<meta name="twitter:image" content="{{.OGImage}}">{{end}}
+  {{if .OGVideo}}<meta property="og:video" content="{{.OGVideo}}">
+  <meta property="og:video:type" content="video/mp4">
+  {{if .Video}}{{if gt .Video.DurationSec 0.0}}<meta property="og:video:duration" content="{{printf "%.0f" .Video.DurationSec}}">{{end}}{{end}}{{end}}
   <link rel="icon" type="image/png" href="/static/favicon.png?v={{appVersion}}">
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#0f1117">
@@ -30,6 +33,7 @@
   <link rel="alternate" type="application/rss+xml" title="{{.SiteTitle}} 最新视频" href="/rss.xml">
   <link rel="stylesheet" href="/static/css/app.css?v={{appVersion}}">
   <script src="/static/js/app.js?v={{appVersion}}" defer></script>
+  <script src="/static/js/features.js?v={{appVersion}}" defer></script>
 </head>
 <body class="site-body{{if .LoggedIn}} is-logged-in{{end}}">
   <a class="skip-link" href="#main">跳到主要内容</a>
