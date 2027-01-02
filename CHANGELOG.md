@@ -2,7 +2,7 @@
 
 本文档记录 FoxCM 的重要变更。版本号与仓库根目录的 [`VERSION`](./VERSION) 保持一致。
 
-## [Unreleased]
+## [3.3.1] - 2027-01-02
 
 ### Added
 
