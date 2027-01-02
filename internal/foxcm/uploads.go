@@ -20,6 +20,10 @@ import (
 const (
 	uploadSessionTTL  = 2 * time.Hour
 	maxPendingUploads = 32
+	// finalizeTransferTTL bounds the storage transfer that runs after the
+	// browser finished sending a video. It is intentionally longer than the
+	// upload session TTL so slow OneDrive policies can finish.
+	finalizeTransferTTL = 3 * time.Hour
 )
 
 // pendingUpload holds a client's staged cover while the browser prepares and
@@ -310,9 +314,9 @@ func placeLocalFile(src, dst string) error {
 	return nil
 }
 
-// finalizeUpload is the only step that writes to WebDAV/local media storage.
-// It publishes the cover before the video; on failure any already-written
-// object is rolled back. The metadata record is added last.
+// finalizeUpload is the only step that writes to remote or local media storage.
+// It publishes the cover before the video; on failure any already-written object
+// is rolled back. The metadata record is added last.
 func (a *App) finalizeUpload(ctx context.Context, p *pendingUpload) (Video, error) {
 	if p.VideoPath == "" || p.VideoFilename == "" {
 		return Video{}, newUploadError(http.StatusBadRequest, "上传文件尚未准备完成")
@@ -328,16 +332,30 @@ func (a *App) finalizeUpload(ctx context.Context, p *pendingUpload) (Video, erro
 	if p.CoverPath == "" || p.CoverFilename == "" {
 		return Video{}, newUploadError(http.StatusBadRequest, "上传文件尚未准备完成")
 	}
-	cfg := a.store.Config().WebDAV
+	settings := a.store.Config()
 	storageType := "local"
-	var client *webdavClient
-	if cfg.Enabled {
-		if err := cfg.Validate(); err != nil {
+	var davClient *webdavClient
+	var crClient *cloudreveClient
+	var crCfg CloudreveConfig
+	if settings.Cloudreve.Enabled {
+		crCfg = settings.Cloudreve
+		crCfg.Normalize()
+		if err := crCfg.Validate(); err != nil {
+			return Video{}, newUploadError(http.StatusServiceUnavailable, "Cdifit 存储配置无效，请联系管理员")
+		}
+		storageType = "cloudreve"
+		crClient = a.cloudreveFor(crCfg)
+		if err := crClient.EnsureFolders(ctx); err != nil {
+			log.Printf("Cdifit 目录准备失败: %v", err)
+			return Video{}, newUploadError(http.StatusBadGateway, "Cdifit 存储不可用，请稍后重试")
+		}
+	} else if davCfg := settings.WebDAV; davCfg.Enabled {
+		if err := davCfg.Validate(); err != nil {
 			return Video{}, newUploadError(http.StatusServiceUnavailable, "WebDAV 配置无效，请联系管理员")
 		}
 		storageType = "webdav"
-		client = a.webdavFor(cfg)
-		if err := client.EnsureCollections(ctx, "videos", "covers"); err != nil {
+		davClient = a.webdavFor(davCfg)
+		if err := davClient.EnsureCollections(ctx, "videos", "covers"); err != nil {
 			log.Printf("WebDAV 目录准备失败: %v", err)
 			return Video{}, newUploadError(http.StatusBadGateway, "WebDAV 存储不可用，请稍后重试")
 		}
@@ -372,19 +390,32 @@ func (a *App) finalizeUpload(ctx context.Context, p *pendingUpload) (Video, erro
 			log.Printf("上传回滚警告: %s", warning)
 		}
 	}
-	if storageType == "webdav" {
-		v.CoverURL = client.objectURL("covers", v.CoverFilename)
-		v.VideoURL = client.objectURL("videos", v.VideoFilename)
-		if err := client.PutFile(ctx, "covers", v.CoverFilename, p.CoverPath, contentTypeForImage(v.CoverFilename)); err != nil {
+	switch storageType {
+	case "cloudreve":
+		v.CoverURL = crCfg.objectURI("covers", v.CoverFilename)
+		v.VideoURL = crCfg.objectURI("videos", v.VideoFilename)
+		if err := crClient.UploadFile(ctx, v.CoverURL, p.CoverPath, contentTypeForImage(v.CoverFilename)); err != nil {
+			log.Printf("Cdifit 封面上传失败: %v", err)
+			return Video{}, newUploadError(http.StatusBadGateway, "封面保存到 Cdifit 失败，请稍后重试")
+		}
+		if err := crClient.UploadFile(ctx, v.VideoURL, p.VideoPath, contentTypeForVideo(v.VideoFilename)); err != nil {
+			rollback()
+			log.Printf("Cdifit 视频上传失败: %v", err)
+			return Video{}, newUploadError(http.StatusBadGateway, "视频保存到 Cdifit 失败，请稍后重试")
+		}
+	case "webdav":
+		v.CoverURL = davClient.objectURL("covers", v.CoverFilename)
+		v.VideoURL = davClient.objectURL("videos", v.VideoFilename)
+		if err := davClient.PutFile(ctx, "covers", v.CoverFilename, p.CoverPath, contentTypeForImage(v.CoverFilename)); err != nil {
 			log.Printf("WebDAV 封面上传失败: %v", err)
 			return Video{}, newUploadError(http.StatusBadGateway, "封面保存到 WebDAV 失败，请稍后重试")
 		}
-		if err := client.PutFile(ctx, "videos", v.VideoFilename, p.VideoPath, contentTypeForVideo(v.VideoFilename)); err != nil {
+		if err := davClient.PutFile(ctx, "videos", v.VideoFilename, p.VideoPath, contentTypeForVideo(v.VideoFilename)); err != nil {
 			rollback()
 			log.Printf("WebDAV 视频上传失败: %v", err)
 			return Video{}, newUploadError(http.StatusBadGateway, "视频保存到 WebDAV 失败，请稍后重试")
 		}
-	} else {
+	default:
 		v.CoverURL = "/static/uploads/covers/" + url.PathEscape(v.CoverFilename)
 		v.VideoURL = "/static/uploads/videos/" + url.PathEscape(v.VideoFilename)
 		if err := placeLocalFile(p.CoverPath, filepath.Join(a.cfg.CoverDir, v.CoverFilename)); err != nil {
@@ -403,6 +434,15 @@ func (a *App) finalizeUpload(ctx context.Context, p *pendingUpload) (Video, erro
 		return Video{}, newUploadError(http.StatusInternalServerError, "保存视频信息失败，请稍后再试")
 	}
 	return v, nil
+}
+
+// finalizeContext detaches the remote transfer from the browser request. A
+// large video is moved to Cdifit in chunks *after* the browser has finished
+// sending it, so the transfer can outlive proxies that cut long requests
+// (Cloudflare stops at 100 s). A generous hard deadline replaces the request
+// lifetime so an aborted connection does not throw the upload away.
+func (a *App) finalizeContext(c *gin.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(c.Request.Context()), finalizeTransferTTL)
 }
 
 func uploadBodyParseError(c *gin.Context, err error) error {
@@ -452,7 +492,11 @@ func (a *App) handleUploadSubmit(c *gin.Context) {
 		fail(status, message)
 		return
 	}
-	video, err := a.finalizeUpload(c.Request.Context(), p)
+	video, err := func() (Video, error) {
+		ctx, cancel := a.finalizeContext(c)
+		defer cancel()
+		return a.finalizeUpload(ctx, p)
+	}()
 	if err != nil {
 		log.Printf("上传失败: %v", err)
 		status, message := uploadStatus(err)
@@ -531,7 +575,11 @@ func (a *App) handleUploadVideo(c *gin.Context) {
 		writeUploadError(c, err)
 		return
 	}
-	v, err := a.finalizeUpload(c.Request.Context(), p)
+	v, err := func() (Video, error) {
+		ctx, cancel := a.finalizeContext(c)
+		defer cancel()
+		return a.finalizeUpload(ctx, p)
+	}()
 	if err != nil {
 		// Keep the staged cover so the client can retry the video step.
 		_ = os.Remove(p.VideoPath)

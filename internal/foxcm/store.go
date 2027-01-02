@@ -364,7 +364,7 @@ func (s *Store) loadConfigLocked() error {
 		return err
 	}
 	if !found {
-		s.config = SystemConfig{Title: "FoxCM", WebDAV: WebDAVConfig{Root: DefaultWebDAVRoot}, Coins: DefaultCoinConfig()}
+		s.config = SystemConfig{Title: "FoxCM", WebDAV: WebDAVConfig{Root: DefaultWebDAVRoot}, Cloudreve: CloudreveConfig{Root: DefaultCloudreveRoot}, Coins: DefaultCoinConfig()}
 		return nil
 	}
 	title := strings.TrimSpace(file.Title)
@@ -393,7 +393,7 @@ func (s *Store) loadConfigLocked() error {
 		log.Printf("警告: 现有金币配置无效，已恢复默认值")
 		coins = DefaultCoinConfig()
 	}
-	s.config = SystemConfig{Title: title, WebDAV: dav, Coins: coins}
+	s.config = SystemConfig{Title: title, WebDAV: dav, Cloudreve: CloudreveConfig{Root: DefaultCloudreveRoot}, Coins: coins}
 	return nil
 }
 
@@ -1635,9 +1635,9 @@ func (s *Store) UpdateWebDAV(cfg WebDAVConfig) error {
 	return nil
 }
 
-// UpdateSettings updates the title and the shared WebDAV configuration in one
-// atomic write after validating both.
-func (s *Store) UpdateSettings(title string, cfg WebDAVConfig) error {
+// UpdateSettings updates the title and both media storage configurations in one
+// atomic write after validating them. A blank password keeps the stored one.
+func (s *Store) UpdateSettings(title string, cfg WebDAVConfig, cr CloudreveConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cfg.Normalize()
@@ -1649,11 +1649,21 @@ func (s *Store) UpdateSettings(title string, cfg WebDAVConfig) error {
 			return errInvalidWebDAVURL
 		}
 	}
-	oldTitle, oldWebDAV := s.config.Title, s.config.WebDAV
+	cr.Normalize()
+	if cr.Password == "" {
+		cr.Password = s.config.Cloudreve.Password
+	}
+	if cr.BaseURL != "" || cr.Enabled || cr.Email != "" {
+		if cr.Validate() != nil {
+			return errInvalidCloudreveConfig
+		}
+	}
+	oldTitle, oldWebDAV, oldCloudreve := s.config.Title, s.config.WebDAV, s.config.Cloudreve
 	s.config.Title = title
 	s.config.WebDAV = cfg
+	s.config.Cloudreve = cr
 	if err := s.saveConfigLocked(); err != nil {
-		s.config.Title, s.config.WebDAV = oldTitle, oldWebDAV
+		s.config.Title, s.config.WebDAV, s.config.Cloudreve = oldTitle, oldWebDAV, oldCloudreve
 		return err
 	}
 	return nil

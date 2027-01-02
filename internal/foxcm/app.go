@@ -33,6 +33,10 @@ type App struct {
 	webdavClient *webdavClient
 	webdavConfig WebDAVConfig
 
+	cloudreveMu     sync.Mutex
+	cloudreveClient *cloudreveClient
+	cloudreveConfig CloudreveConfig
+
 	uploadsMu sync.Mutex
 	uploads   map[string]*pendingUpload
 
@@ -234,6 +238,7 @@ func (a *App) Router() *gin.Engine {
 	admin.PUT("/coins/settings", a.rateLimit("admin", 120, 30), a.handleAdminUpdateCoinConfig)
 	admin.GET("/coins/transactions", a.handleAdminCoinTransactions)
 	admin.POST("/webdav/test", a.rateLimit("admin", 120, 30), a.handleAdminTestWebDAV)
+	admin.POST("/cloudreve/test", a.rateLimit("admin", 120, 30), a.handleAdminTestCloudreve)
 	admin.GET("/reports", a.handleAdminReports)
 	admin.POST("/reports/:id/status", a.rateLimit("admin", 120, 30), a.handleAdminUpdateReport)
 	admin.GET("/danmaku", a.handleAdminDanmaku)
@@ -520,6 +525,7 @@ func (a *App) pageData(c *gin.Context, title string) gin.H {
 		"CurrentPath":  c.Request.URL.Path,
 		"Flashes":      flashes,
 		"OAuthEnabled": a.cfg.OAuthEnabled(),
+		"StorageName":  storageName(a.store.Config()),
 	}
 	if logged {
 		data["UnreadNotifications"] = a.store.UnreadNotificationCount(user.ID)

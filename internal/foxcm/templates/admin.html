@@ -104,10 +104,10 @@
             <dl id="overview-system" class="info-list admin-info-list">
               <div><dt>登录方式</dt><dd>Cdifit 统一认证</dd></div>
               <div><dt>媒体存储</dt><dd id="overview-storage-mode">—</dd></div>
-              <div><dt>WebDAV 地址</dt><dd id="overview-dav-url">—</dd></div>
+              <div><dt>存储地址</dt><dd id="overview-dav-url">—</dd></div>
               <div><dt>存储目录</dt><dd id="overview-dav-root">—</dd></div>
             </dl>
-            <button type="button" class="btn btn-secondary btn-sm btn-full" data-goto-tab="settings">检查 WebDAV 设置</button>
+            <button type="button" class="btn btn-secondary btn-sm btn-full" data-goto-tab="settings">检查存储设置</button>
           </div>
         </div>
       </section>
@@ -355,9 +355,52 @@
           </div>
 
           <div class="settings-section">
-            <div class="settings-section-head"><h3>WebDAV 统一存储</h3><p>开启后，视频与封面会成对写入同一 WebDAV 根目录下的 <code>videos/</code> 与 <code>covers/</code></p></div>
+            <div class="settings-section-head"><h3>Cdifit 统一存储</h3><p>开启后，新上传的视频与封面会通过 Cloudreve v4 接口分片转存到网盘的 <code>videos/</code> 与 <code>covers/</code>，优先于 WebDAV</p></div>
+            <label class="switch-row" for="setting-cr-enabled">
+              <span class="switch-copy"><strong>启用 Cdifit 存储</strong><small>开启后新上传默认写入 Cdifit；已保存到 WebDAV 或本地磁盘的视频仍可正常播放与删除</small></span>
+              <span class="switch"><input id="setting-cr-enabled" type="checkbox" name="cr_enabled"><span class="switch-track"></span></span>
+            </label>
+            <div class="dav-fields" id="cr-fields">
+              <div class="form-group">
+                <label class="form-label" for="setting-cr-url">Cdifit 地址</label>
+                <input class="form-control" id="setting-cr-url" name="cr_base_url" type="url" placeholder="https://www.cdifit.cn" autocomplete="off">
+                <span class="form-hint">Cloudreve v4 站点根地址，FoxCM 通过 <code>/api/v4</code> 接口上传与读取文件</span>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="setting-cr-email">登录邮箱</label>
+                  <input class="form-control" id="setting-cr-email" name="cr_email" type="email" maxlength="200" placeholder="storage@example.com" autocomplete="off">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="setting-cr-pass">登录密码</label>
+                  <input class="form-control" id="setting-cr-pass" name="cr_password" type="password" maxlength="500" placeholder="留空保持不变" autocomplete="new-password">
+                  <span class="form-hint">仅保存在服务端用于换取访问令牌，请使用关闭两步验证的账号</span>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="setting-cr-root">存储根目录</label>
+                  <input class="form-control" id="setting-cr-root" name="cr_root" type="text" maxlength="100" placeholder="FoxCM">
+                  <span class="form-hint">相对于网盘根目录；留空使用 FoxCM，目录不存在时会自动创建</span>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="setting-cr-chunk">分片大小（MB）</label>
+                  <input class="form-control" id="setting-cr-chunk" name="cr_chunk_size_mb" type="number" min="0" max="64" step="1" placeholder="0">
+                  <span class="form-hint">0 表示沿用存储策略给出的分块大小；上传链路经过 Cloudflare 时建议设为 5–10</span>
+                </div>
+              </div>
+            </div>
+            <div class="dav-test-row">
+              <button type="button" class="btn btn-secondary" id="cr-test-btn">测试 Cdifit 连接</button>
+              <span class="dav-test-tip">测试会登录 Cdifit 并确认 videos / covers 目录可用</span>
+            </div>
+            <div id="cr-test-result" class="dav-result" role="status"></div>
+          </div>
+
+          <div class="settings-section">
+            <div class="settings-section-head"><h3>WebDAV 备用存储</h3><p>仅在未启用 Cdifit 存储时用于新上传；已上传到 WebDAV 的视频始终按原方式播放与删除</p></div>
             <label class="switch-row" for="setting-dav-enabled">
-              <span class="switch-copy"><strong>启用 WebDAV 存储</strong><small>关闭后新上传的文件保存到服务器本地磁盘；已上传到 WebDAV 的视频仍可正常播放与删除</small></span>
+              <span class="switch-copy"><strong>启用 WebDAV 存储</strong><small>仅在 Cdifit 存储关闭时生效；两者都关闭时新上传保存到服务器本地磁盘</small></span>
               <span class="switch"><input id="setting-dav-enabled" type="checkbox" name="enabled"><span class="switch-track"></span></span>
             </label>
             <div class="dav-fields" id="dav-fields">

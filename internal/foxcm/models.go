@@ -3,16 +3,18 @@ package foxcm
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strings"
 )
 
 const (
-	DefaultCategory   = "其他"
-	DefaultWebDAVRoot = "FoxCM"
-	MaxVideoSize      = int64(500 << 20) // 500 MiB
-	MaxCoverSize      = int64(10 << 20)
-	MaxAvatarSize     = int64(5 << 20)
+	DefaultCategory      = "其他"
+	DefaultWebDAVRoot    = "FoxCM"
+	DefaultCloudreveRoot = "FoxCM"
+	MaxVideoSize         = int64(500 << 20) // 500 MiB
+	MaxCoverSize         = int64(10 << 20)
+	MaxAvatarSize        = int64(5 << 20)
 )
 
 var allowedCategories = []string{"生活", "科技", "娱乐", "教育", "音乐", "其他"}
@@ -381,9 +383,89 @@ func publicMediaOrigin(cfg WebDAVConfig) string {
 	return u.Scheme + "://" + u.Host
 }
 
+// CloudreveConfig points FoxCM at a Cloudreve v4 instance (Cdifit) that stores
+// uploaded media through the official HTTP API. Credentials are used only on
+// the server: access tokens live in memory and never reach the browser.
+// Layout: <root>/videos/<file> and <root>/covers/<file>.
+type CloudreveConfig struct {
+	Enabled     bool   `json:"enabled"`
+	BaseURL     string `json:"base_url"`
+	Email       string `json:"email"`
+	Password    string `json:"password,omitempty"`
+	Root        string `json:"root"`
+	ChunkSizeMB int    `json:"chunk_size_mb,omitempty"`
+}
+
+// Normalize trims user input and applies safe defaults.
+func (c *CloudreveConfig) Normalize() {
+	c.BaseURL = strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
+	c.Email = strings.TrimSpace(c.Email)
+	c.Root = strings.Trim(strings.TrimSpace(c.Root), "/")
+	if c.Root == "" {
+		c.Root = DefaultCloudreveRoot
+	}
+}
+
+// Validate checks configuration used by storage operations.
+func (c CloudreveConfig) Validate() error {
+	c.Normalize()
+	u, err := url.Parse(c.BaseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errInvalidCloudreveConfig
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errInvalidCloudreveConfig
+	}
+	if c.Email == "" || c.Password == "" {
+		return errInvalidCloudreveConfig
+	}
+	if c.ChunkSizeMB < 0 || c.ChunkSizeMB > 64 {
+		return errInvalidCloudreveConfig
+	}
+	if strings.ContainsAny(c.Root, "\\") {
+		return errInvalidCloudreveConfig
+	}
+	for _, segment := range strings.Split(c.Root, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return errInvalidCloudreveConfig
+		}
+	}
+	return nil
+}
+
+func (c CloudreveConfig) collectionURI(kind string) string {
+	root := strings.Trim(strings.TrimSpace(c.Root), "/")
+	if root == "" {
+		root = DefaultCloudreveRoot
+	}
+	return "cloudreve://my/" + escapeSegments(root) + "/" + kind
+}
+
+// objectURI builds the Cloudreve file URI of a stored media object. The URI is
+// the durable identity of the object, so it is recorded in the video record.
+func (c CloudreveConfig) objectURI(kind, filename string) string {
+	return c.collectionURI(kind) + "/" + url.PathEscape(filename)
+}
+
+// resolveObjectURI prefers the URI recorded with the object, so a later root
+// change does not orphan files uploaded earlier.
+func (c CloudreveConfig) resolveObjectURI(kind, filename, stored string) string {
+	if isCloudreveURI(stored) {
+		return strings.TrimSpace(stored)
+	}
+	return c.objectURI(kind, filename)
+}
+
+func isCloudreveURI(value string) bool {
+	return strings.HasPrefix(strings.TrimSpace(value), "cloudreve://")
+}
+
+var errInvalidCloudreveConfig = errors.New("Cdifit 存储地址、账号或根目录无效")
+
 type SystemConfig struct {
 	Title      string           `json:"title"`
 	WebDAV     WebDAVConfig     `json:"webdav"`
+	Cloudreve  CloudreveConfig  `json:"cloudreve"`
 	Coins      CoinConfig       `json:"coins"`
 	Moderation ModerationConfig `json:"moderation"`
 }

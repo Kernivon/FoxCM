@@ -105,6 +105,12 @@ var sqliteSchema = []string{
 		webdav_password TEXT NOT NULL DEFAULT '',
 		webdav_root TEXT NOT NULL DEFAULT '',
 		webdav_public_url TEXT NOT NULL DEFAULT '',
+		cloudreve_enabled INTEGER NOT NULL DEFAULT 0,
+		cloudreve_base_url TEXT NOT NULL DEFAULT '',
+		cloudreve_email TEXT NOT NULL DEFAULT '',
+		cloudreve_password TEXT NOT NULL DEFAULT '',
+		cloudreve_root TEXT NOT NULL DEFAULT '',
+		cloudreve_chunk_size_mb INTEGER NOT NULL DEFAULT 0,
 		checkin_min INTEGER NOT NULL DEFAULT 1,
 		checkin_max INTEGER NOT NULL DEFAULT 5,
 		tip_cost INTEGER NOT NULL DEFAULT 1,
@@ -285,6 +291,12 @@ func (s *Store) ensureDatabaseLocked() error {
 		{"system_config", "max_duration_sec", "INTEGER NOT NULL DEFAULT 14400"},
 		{"system_config", "max_width", "INTEGER NOT NULL DEFAULT 7680"},
 		{"system_config", "max_height", "INTEGER NOT NULL DEFAULT 4320"},
+		{"system_config", "cloudreve_enabled", "INTEGER NOT NULL DEFAULT 0"},
+		{"system_config", "cloudreve_base_url", "TEXT NOT NULL DEFAULT ''"},
+		{"system_config", "cloudreve_email", "TEXT NOT NULL DEFAULT ''"},
+		{"system_config", "cloudreve_password", "TEXT NOT NULL DEFAULT ''"},
+		{"system_config", "cloudreve_root", "TEXT NOT NULL DEFAULT ''"},
+		{"system_config", "cloudreve_chunk_size_mb", "INTEGER NOT NULL DEFAULT 0"},
 		{"users", "player_prefs", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if err := ensureSQLiteColumn(db, column.table, column.name, column.definition); err != nil {
@@ -692,14 +704,18 @@ func (s *Store) writeCommentsLocked(tx *sql.Tx) error {
 
 func (s *Store) writeConfigLocked(tx *sql.Tx) error {
 	dav := s.config.WebDAV
+	cr := s.config.Cloudreve
+	cr.Normalize()
 	coins := s.config.Coins
 	moderation := s.config.Moderation
 	moderation.Normalize()
 	_, err := tx.Exec(`INSERT INTO system_config(
 		id, title, webdav_enabled, webdav_url, webdav_username, webdav_password,
-		webdav_root, webdav_public_url, checkin_min, checkin_max, tip_cost,
+		webdav_root, webdav_public_url, cloudreve_enabled, cloudreve_base_url,
+		cloudreve_email, cloudreve_password, cloudreve_root, cloudreve_chunk_size_mb,
+		checkin_min, checkin_max, tip_cost,
 		moderation_words, max_duration_sec, max_width, max_height
-	) VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		title = excluded.title,
 		webdav_enabled = excluded.webdav_enabled,
@@ -708,6 +724,12 @@ func (s *Store) writeConfigLocked(tx *sql.Tx) error {
 		webdav_password = excluded.webdav_password,
 		webdav_root = excluded.webdav_root,
 		webdav_public_url = excluded.webdav_public_url,
+		cloudreve_enabled = excluded.cloudreve_enabled,
+		cloudreve_base_url = excluded.cloudreve_base_url,
+		cloudreve_email = excluded.cloudreve_email,
+		cloudreve_password = excluded.cloudreve_password,
+		cloudreve_root = excluded.cloudreve_root,
+		cloudreve_chunk_size_mb = excluded.cloudreve_chunk_size_mb,
 		checkin_min = excluded.checkin_min,
 		checkin_max = excluded.checkin_max,
 		tip_cost = excluded.tip_cost,
@@ -716,7 +738,8 @@ func (s *Store) writeConfigLocked(tx *sql.Tx) error {
 		max_width = excluded.max_width,
 		max_height = excluded.max_height`,
 		s.config.Title, boolToInt(dav.Enabled), dav.URL, dav.Username, dav.Password, dav.Root,
-		dav.PublicURL, coins.CheckinMin, coins.CheckinMax, coins.TipCost,
+		dav.PublicURL, boolToInt(cr.Enabled), cr.BaseURL, cr.Email, cr.Password, cr.Root, cr.ChunkSizeMB,
+		coins.CheckinMin, coins.CheckinMax, coins.TipCost,
 		strings.Join(moderation.SensitiveWords, "\n"), moderation.MaxDurationSec, moderation.MaxWidth, moderation.MaxHeight)
 	return err
 }
@@ -933,18 +956,23 @@ func (s *Store) loadConfigFromDatabaseLocked() error {
 		title        string
 		enabledInt   int
 		dav          WebDAVConfig
+		crEnabled    int
+		cr           CloudreveConfig
 		coins        CoinConfig
 		moderation   ModerationConfig
 		moderationJS string
 	)
 	err := s.db.QueryRow(`SELECT title, webdav_enabled, webdav_url, webdav_username,
 		webdav_password, webdav_root, webdav_public_url, checkin_min, checkin_max, tip_cost,
-		moderation_words, max_duration_sec, max_width, max_height
+		moderation_words, max_duration_sec, max_width, max_height,
+		cloudreve_enabled, cloudreve_base_url, cloudreve_email, cloudreve_password,
+		cloudreve_root, cloudreve_chunk_size_mb
 		FROM system_config WHERE id = 1`).Scan(&title, &enabledInt, &dav.URL, &dav.Username,
 		&dav.Password, &dav.Root, &dav.PublicURL, &coins.CheckinMin, &coins.CheckinMax, &coins.TipCost,
-		&moderationJS, &moderation.MaxDurationSec, &moderation.MaxWidth, &moderation.MaxHeight)
+		&moderationJS, &moderation.MaxDurationSec, &moderation.MaxWidth, &moderation.MaxHeight,
+		&crEnabled, &cr.BaseURL, &cr.Email, &cr.Password, &cr.Root, &cr.ChunkSizeMB)
 	if errors.Is(err, sql.ErrNoRows) {
-		s.config = SystemConfig{Title: "FoxCM", WebDAV: WebDAVConfig{Root: DefaultWebDAVRoot}, Coins: DefaultCoinConfig(), Moderation: DefaultModerationConfig()}
+		s.config = SystemConfig{Title: "FoxCM", WebDAV: WebDAVConfig{Root: DefaultWebDAVRoot}, Cloudreve: CloudreveConfig{Root: DefaultCloudreveRoot}, Coins: DefaultCoinConfig(), Moderation: DefaultModerationConfig()}
 		return nil
 	}
 	if err != nil {
@@ -958,6 +986,12 @@ func (s *Store) loadConfigFromDatabaseLocked() error {
 	if dav.Enabled && dav.Validate() != nil {
 		log.Printf("警告: SQLite 中的 WebDAV 配置无效，已暂时禁用；请在后台重新配置后再启用")
 		dav.Enabled = false
+	}
+	cr.Enabled = crEnabled != 0
+	cr.Normalize()
+	if cr.Enabled && cr.Validate() != nil {
+		log.Printf("警告: SQLite 中的 Cdifit 存储配置无效，已暂时禁用；请在后台重新配置后再启用")
+		cr.Enabled = false
 	}
 	coins.Normalize()
 	if !coins.Valid() {
@@ -977,7 +1011,7 @@ func (s *Store) loadConfigFromDatabaseLocked() error {
 		log.Printf("警告: SQLite 中的内容审核配置无效，已恢复默认值")
 		moderation = DefaultModerationConfig()
 	}
-	s.config = SystemConfig{Title: title, WebDAV: dav, Coins: coins, Moderation: moderation}
+	s.config = SystemConfig{Title: title, WebDAV: dav, Cloudreve: cr, Coins: coins, Moderation: moderation}
 	return nil
 }
 

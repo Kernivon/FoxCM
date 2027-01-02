@@ -235,6 +235,7 @@ func (a *App) serveLocalMedia(c *gin.Context, dir, filename string) {
 	http.ServeContent(c.Writer, c.Request, filename, info.ModTime(), f)
 }
 
+// proxyWebDAV streams a media object from the configured WebDAV server.
 func (a *App) proxyWebDAV(c *gin.Context, kind, filename, storedURL string) {
 	cfg := a.store.Config().WebDAV
 	if err := cfg.Validate(); err != nil {
@@ -259,6 +260,39 @@ func (a *App) proxyWebDAV(c *gin.Context, kind, filename, storedURL string) {
 		http.Error(c.Writer, "WebDAV 媒体读取失败", http.StatusBadGateway)
 		return
 	}
+	a.forwardMediaStream(c, kind, filename, resp)
+}
+
+// proxyCloudreve streams a media object from Cdifit through a short-lived
+// download URL, forwarding range headers so seeking keeps working.
+func (a *App) proxyCloudreve(c *gin.Context, kind, filename, storedURI string) {
+	cfg := a.store.Config().Cloudreve
+	if err := cfg.Validate(); err != nil {
+		http.Error(c.Writer, "Cdifit 存储暂未配置", http.StatusServiceUnavailable)
+		return
+	}
+	client := a.cloudreveFor(cfg)
+	headers := make(http.Header)
+	for _, key := range []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since"} {
+		if value := c.GetHeader(key); value != "" {
+			headers.Set(key, value)
+		}
+	}
+	resp, err := client.Open(c.Request.Context(), c.Request.Method, cfg.resolveObjectURI(kind, filename, storedURI), headers)
+	if err != nil {
+		if c.Request.Context().Err() != nil {
+			return
+		}
+		log.Printf("Cdifit 读取 %s/%s 失败: %v", kind, filename, err)
+		http.Error(c.Writer, "Cdifit 媒体读取失败", http.StatusBadGateway)
+		return
+	}
+	a.forwardMediaStream(c, kind, filename, resp)
+}
+
+// forwardMediaStream copies an upstream media response (status, ranges and
+// body) to the browser. The caller keeps ownership of resp.Body.
+func (a *App) forwardMediaStream(c *gin.Context, kind, filename string, resp *http.Response) {
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusPartialContent, http.StatusNotModified, http.StatusRequestedRangeNotSatisfiable:
@@ -266,10 +300,10 @@ func (a *App) proxyWebDAV(c *gin.Context, kind, filename, storedURL string) {
 		http.NotFound(c.Writer, c.Request)
 		return
 	case http.StatusUnauthorized, http.StatusForbidden:
-		http.Error(c.Writer, "WebDAV 认证失败", http.StatusBadGateway)
+		http.Error(c.Writer, "远端存储认证失败", http.StatusBadGateway)
 		return
 	default:
-		http.Error(c.Writer, "WebDAV 媒体读取失败", http.StatusBadGateway)
+		http.Error(c.Writer, "远端媒体读取失败", http.StatusBadGateway)
 		return
 	}
 	for _, key := range []string{"Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified", "Cache-Control"} {
@@ -288,7 +322,7 @@ func (a *App) proxyWebDAV(c *gin.Context, kind, filename, storedURL string) {
 		c.Status(resp.StatusCode)
 		return
 	}
-	// Some WebDAV servers hand media back as application/octet-stream even
+	// Some storage backends hand media back as application/octet-stream even
 	// though the extension is known. Always send the type the browser needs
 	// for video playback and image rendering.
 	if kind == "covers" {
@@ -311,7 +345,7 @@ func (a *App) proxyWebDAV(c *gin.Context, kind, filename, storedURL string) {
 	if c.Request.Method != http.MethodHead {
 		if _, err := io.Copy(c.Writer, resp.Body); err != nil {
 			if c.Request.Context().Err() == nil {
-				log.Printf("转发 WebDAV 媒体 %s 中断: %v", filename, err)
+				log.Printf("转发媒体 %s 中断: %v", filename, err)
 			}
 		}
 	}
@@ -319,6 +353,8 @@ func (a *App) proxyWebDAV(c *gin.Context, kind, filename, storedURL string) {
 
 func (a *App) serveVideoMedia(c *gin.Context, v Video) {
 	switch v.VideoStorageType {
+	case "cloudreve":
+		a.proxyCloudreve(c, "videos", v.VideoFilename, v.VideoURL)
 	case "webdav":
 		a.proxyWebDAV(c, "videos", v.VideoFilename, v.VideoURL)
 	default:
@@ -328,6 +364,8 @@ func (a *App) serveVideoMedia(c *gin.Context, v Video) {
 
 func (a *App) serveCoverMedia(c *gin.Context, v Video) {
 	switch v.CoverStorageType {
+	case "cloudreve":
+		a.proxyCloudreve(c, "covers", v.CoverFilename, v.CoverURL)
 	case "webdav":
 		a.proxyWebDAV(c, "covers", v.CoverFilename, v.CoverURL)
 	default:
@@ -369,10 +407,25 @@ func (a *App) handleMediaAvatar(c *gin.Context) {
 
 // ---- Uploads ----
 
+// storageName is the short media storage label shown in the footer.
+func storageName(settings SystemConfig) string {
+	switch {
+	case settings.Cloudreve.Enabled:
+		return "Cdifit"
+	case settings.WebDAV.Enabled:
+		return "WebDAV"
+	default:
+		return "本地磁盘"
+	}
+}
+
 func (a *App) renderUpload(c *gin.Context, status int, errMsg, title, description, category string) {
-	dav := a.store.Config().WebDAV
+	settings := a.store.Config()
 	label := "本地存储"
-	if dav.Enabled {
+	cloud := settings.Cloudreve.Enabled || settings.WebDAV.Enabled
+	if settings.Cloudreve.Enabled {
+		label = "Cdifit 统一存储（视频与封面）"
+	} else if settings.WebDAV.Enabled {
 		label = "WebDAV 统一存储（视频与封面）"
 	}
 	if category == "" {
@@ -380,7 +433,8 @@ func (a *App) renderUpload(c *gin.Context, status int, errMsg, title, descriptio
 	}
 	a.renderPage(c, status, "upload.html", "上传视频", gin.H{
 		"Categories":      allowedCategories,
-		"WebDAVEnabled":   dav.Enabled,
+		"CloudStorage":    cloud,
+		"CloudreveStore":  settings.Cloudreve.Enabled,
 		"StorageLabel":    label,
 		"Error":           errMsg,
 		"FormTitle":       title,
@@ -481,6 +535,16 @@ func saveLocalFromReader(src io.ReadSeeker, dst string, maxSize int64) (int64, e
 func (a *App) cleanupStored(kind, storageType, filename, storedURL string) error {
 	if filename == "" {
 		return nil
+	}
+	if storageType == "cloudreve" {
+		cfg := a.store.Config().Cloudreve
+		if err := cfg.Validate(); err != nil {
+			return errors.New("Cdifit 存储配置不可用，无法清理远端文件 " + filename)
+		}
+		client := a.cloudreveFor(cfg)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		return client.Delete(ctx, cfg.resolveObjectURI(kind, filename, storedURL))
 	}
 	if storageType == "webdav" {
 		cfg := a.store.Config().WebDAV

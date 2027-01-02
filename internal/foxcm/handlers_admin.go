@@ -57,6 +57,14 @@ func (a *App) handleAdminOverview(c *gin.Context) {
 			"public_url":   cfg.WebDAV.PublicURL,
 			"has_password": cfg.WebDAV.Password != "",
 		},
+		"cloudreve": gin.H{
+			"enabled":       cfg.Cloudreve.Enabled,
+			"base_url":      cfg.Cloudreve.BaseURL,
+			"email":         cfg.Cloudreve.Email,
+			"root":          cfg.Cloudreve.Root,
+			"chunk_size_mb": cfg.Cloudreve.ChunkSizeMB,
+			"has_password":  cfg.Cloudreve.Password != "",
+		},
 	})
 }
 
@@ -231,6 +239,14 @@ func (a *App) handleAdminUpdateSettings(c *gin.Context) {
 			Root      string `json:"root"`
 			PublicURL string `json:"public_url"`
 		} `json:"webdav"`
+		Cloudreve struct {
+			Enabled     bool   `json:"enabled"`
+			BaseURL     string `json:"base_url"`
+			Email       string `json:"email"`
+			Password    string `json:"password"`
+			Root        string `json:"root"`
+			ChunkSizeMB int    `json:"chunk_size_mb"`
+		} `json:"cloudreve"`
 	}
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		apiError(c, http.StatusBadRequest, "请求数据格式错误")
@@ -249,22 +265,39 @@ func (a *App) handleAdminUpdateSettings(c *gin.Context) {
 		Root:      strings.TrimSpace(payload.WebDAV.Root),
 		PublicURL: strings.TrimSpace(payload.WebDAV.PublicURL),
 	}
-	if err := a.store.UpdateSettings(title, cfg); err != nil {
-		if errors.Is(err, errInvalidWebDAVURL) {
+	cr := CloudreveConfig{
+		Enabled:     payload.Cloudreve.Enabled,
+		BaseURL:     strings.TrimSpace(payload.Cloudreve.BaseURL),
+		Email:       strings.TrimSpace(payload.Cloudreve.Email),
+		Password:    payload.Cloudreve.Password,
+		Root:        strings.TrimSpace(payload.Cloudreve.Root),
+		ChunkSizeMB: payload.Cloudreve.ChunkSizeMB,
+	}
+	if err := a.store.UpdateSettings(title, cfg, cr); err != nil {
+		switch {
+		case errors.Is(err, errInvalidWebDAVURL):
 			apiError(c, http.StatusBadRequest, "WebDAV 地址、根目录或公开下载前缀无效：需要 http(s) 地址，路径不能包含 .. 等特殊片段")
-		} else {
+		case errors.Is(err, errInvalidCloudreveConfig):
+			apiError(c, http.StatusBadRequest, "Cdifit 存储配置无效：需要 http(s) 地址、登录邮箱与密码，根目录不能包含 .. 等特殊片段")
+		default:
 			log.Printf("保存系统设置失败: %v", err)
 			apiError(c, http.StatusInternalServerError, "保存设置失败")
 		}
 		return
 	}
-	saved := a.store.Config().WebDAV
+	saved := a.store.Config()
 	a.flash(c, "success", "系统设置已保存")
 	c.JSON(http.StatusOK, gin.H{
 		"ok":         true,
-		"url":        saved.URL,
-		"root":       saved.Root,
-		"public_url": saved.PublicURL,
+		"url":        saved.WebDAV.URL,
+		"root":       saved.WebDAV.Root,
+		"public_url": saved.WebDAV.PublicURL,
+		"cloudreve": gin.H{
+			"enabled":       saved.Cloudreve.Enabled,
+			"base_url":      saved.Cloudreve.BaseURL,
+			"root":          saved.Cloudreve.Root,
+			"chunk_size_mb": saved.Cloudreve.ChunkSizeMB,
+		},
 	})
 }
 
@@ -308,4 +341,48 @@ func (a *App) handleAdminTestWebDAV(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true, "message": "连接成功，已确认 videos / covers 目录可用"})
+}
+
+func (a *App) handleAdminTestCloudreve(c *gin.Context) {
+	var payload struct {
+		Enabled     bool   `json:"enabled"`
+		BaseURL     string `json:"base_url"`
+		Email       string `json:"email"`
+		Password    string `json:"password"`
+		Root        string `json:"root"`
+		ChunkSizeMB int    `json:"chunk_size_mb"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		apiError(c, http.StatusBadRequest, "请求数据格式错误")
+		return
+	}
+	cfg := CloudreveConfig{
+		Enabled:     payload.Enabled,
+		BaseURL:     strings.TrimSpace(payload.BaseURL),
+		Email:       strings.TrimSpace(payload.Email),
+		Password:    payload.Password,
+		Root:        strings.TrimSpace(payload.Root),
+		ChunkSizeMB: payload.ChunkSizeMB,
+	}
+	cfg.Normalize()
+	if cfg.Password == "" {
+		cfg.Password = a.store.Config().Cloudreve.Password
+	}
+	if cfg.BaseURL == "" {
+		apiError(c, http.StatusBadRequest, "请填写 Cdifit 服务地址")
+		return
+	}
+	if err := cfg.Validate(); err != nil {
+		apiError(c, http.StatusBadRequest, "Cdifit 服务地址、登录账号或根目录无效")
+		return
+	}
+	client := newCloudreveClient(cfg)
+	defer client.closeIdleConnections()
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 40*time.Second)
+	defer cancel()
+	if err := client.EnsureFolders(ctx); err != nil {
+		apiError(c, http.StatusBadGateway, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "message": "登录成功，已确认 videos / covers 目录可用"})
 }
