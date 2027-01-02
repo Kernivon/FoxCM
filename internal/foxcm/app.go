@@ -147,6 +147,9 @@ func (a *App) Router() *gin.Engine {
 	r.POST("/api/videos/:filename/comments", a.requireAuth(), a.handleAPIAddComment)
 	r.DELETE("/api/videos/:filename/comments/:id", a.requireAuth(), a.handleAPIDeleteComment)
 	r.POST("/api/videos/:filename/comments/:id/like", a.requireAuth(), a.handleAPIToggleCommentLike)
+	r.GET("/api/videos/:filename/danmaku", a.handleAPIDanmaku)
+	r.POST("/api/videos/:filename/danmaku", a.requireAuth(), a.handleAPIAddDanmaku)
+	r.DELETE("/api/videos/:filename/danmaku/:id", a.requireAuth(), a.handleAPIDeleteDanmaku)
 
 	r.GET("/admin", a.requireAdmin(), a.handleAdminPage)
 	admin := r.Group("/api/admin", a.requireAdmin())
