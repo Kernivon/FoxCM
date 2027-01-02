@@ -21,14 +21,14 @@ FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与�
 
 ```bash
 go mod download
-go run . -version
+go run ./cmd/foxcm -version
 go test ./...
-go run .
+go run ./cmd/foxcm
 ```
 
-程序会自动读取当前目录下的 `config.env`，默认监听 `http://localhost:6544`，数据保存在 `./data`，上传文件回退保存在 `./static/uploads`。静态资源与模板随仓库和发行包提供，无需额外构建前端。
+程序会自动读取当前目录下的 `config.env`，默认监听 `http://localhost:6544`，数据保存在 `./data`，上传文件回退保存在 `./static/uploads`。静态资源与模板随仓库和发行包提供，无需额外构建前端。源码目录中若不存在 `./templates`，页面会改用编译进程序的内嵌模板；发行包仍会把模板放到根目录 `templates/`，便于部署后直接修改。
 
-> 环境变量优先级高于 `config.env`，例如 PowerShell 中可临时覆盖：`$env:FOXCM_ADDR='127.0.0.1:6544'; go run .`。配置项名称和说明见仓库中的 [`config.env`](./config.env)。
+> 环境变量优先级高于 `config.env`，例如 PowerShell 中可临时覆盖：`$env:FOXCM_ADDR='127.0.0.1:6544'; go run ./cmd/foxcm`。配置项名称和说明见仓库中的 [`config.env`](./config.env)。
 
 首次通过 Cdifit 登录且系统里没有管理员时，该账号会自动成为管理员。也可以在登录前设置 `FOXCM_ADMIN_EMAILS`（逗号分隔）指定管理员邮箱；已存在的账号不会被重复创建。Cdifit 账号使用对方返回的不可变用户标识关联本地资料：密码登录响应为 `data.user.id`，用户信息响应为 `sub`；如果部署额外返回了 `cdifit_id`，则优先使用该字段。不会使用用户名、邮箱、数字行号或本地自行解码的 JWT claim 作为用户身份。缺少这些标识字段的登录会被拒绝。
 
@@ -95,19 +95,21 @@ Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2F
 
 ```text
 FoxCM/
-├── main.go / config.go / version.go     # 路由、进程与文件配置、版本号
-├── auth.go                              # Cdifit 与会话
-├── store.go / models.go                 # JSON 数据、业务操作与数据结构
-├── handlers_*.go                        # 页面、认证、媒体、互动、创作者管理与后台
+├── cmd/foxcm/main.go                    # 进程入口、HTTP 服务启动与优雅退出
+├── internal/foxcm/app.go                # 应用装配、路由与中间件
+├── internal/foxcm/config.go             # 配置文件与环境变量解析
+├── internal/foxcm/auth.go               # Cdifit 与会话
+├── internal/foxcm/store.go / models.go  # JSON 数据、业务操作与数据结构
+├── internal/foxcm/handlers_*.go         # 页面、认证、媒体、互动、创作者管理与后台
+├── internal/foxcm/uploads.go / ffmpeg.go # 分阶段上传与封面生成
+├── internal/foxcm/coins.go              # 金币、签到与投币业务
+├── internal/foxcm/templates/            # 内嵌页面模板（发行时复制到包根目录 templates/）
 ├── config.env / VERSION                 # 默认配置与发行版本
-├── templates/                           # 页面模板
 ├── static/css/app.css, static/js/app.js # 统一前端样式与交互
 ├── static/uploads/{videos,covers}
 ├── tools/release/main.go                # 跨平台发行打包工具
 ├── build-release.ps1 / build-release.sh # 发行构建入口
-├── app_test.go / features_test.go / social_test.go # 集成测试、交互功能与社交/创作者管理测试
-├── auth_retry_test.go / user_identity_test.go # 登录重试与用户身份迁移测试
-├── config_test.go                       # 配置测试
+├── internal/foxcm/*_test.go             # 集成、交互、社交、金币、登录与配置测试
 └── data/                                # 运行数据（按需创建）
 ```
 
@@ -126,7 +128,7 @@ FoxCM/
 ```bash
 go test ./...
 go vet ./...
-go run . -version
+go run ./cmd/foxcm -version
 ```
 
 测试覆盖配置文件解析与优先级、密码登录与 2FA、OAuth PKCE、Cdifit 瞬时连接中断重试、权限与 CSRF、统一 WebDAV 上传/读取 Range/删除、本地回退、分阶段上传进度与取消、FFmpeg PATH 检测与自动/必填封面流程、UUID 文件命名、公开视频 ID、播放器直链回退、收藏与点赞持久化、上传者编辑/删除权限及分享元数据，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。

@@ -10,13 +10,13 @@ if [ "$(go env GOOS)" = "windows" ]; then
 fi
 
 mkdir -p "$DIST"
-go build -trimpath -buildvcs=false -ldflags "-s -w -X main.Version=$VERSION" -o "$BIN" .
+go build -trimpath -buildvcs=false -ldflags "-s -w -X foxcm/internal/foxcm.Version=$VERSION" -o "$BIN" ./cmd/foxcm
 
 rm -rf "$DIST/static" "$DIST/templates"
 mkdir -p "$DIST/static"
 cp -R static/. "$DIST/static/"
 rm -rf "$DIST/static/uploads"
-cp -R templates "$DIST/templates"
+cp -R internal/foxcm/templates "$DIST/templates"
 for file in config.env README.md LICENSE VERSION; do
   cp "$file" "$DIST/$file"
 done
