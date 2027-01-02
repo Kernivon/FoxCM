@@ -88,11 +88,11 @@
     if (!layer) return;
     const player = document.getElementById('video-player');
     if (!player) return;
-    const fullscreen = document.fullscreenElement || document.webkitFullscreenElement;
-    let host = player;
-    if (fullscreen && fullscreen.tagName !== 'VIDEO' && (fullscreen === player || fullscreen.contains(player))) {
-      host = fullscreen;
-    }
+    // ArtPlayer renders its own .art-video-player inside #video-player and
+    // makes that element the fullscreen surface. Keep the layer in that
+    // subtree so native container fullscreen and web-fullscreen both include
+    // the danmaku, above the video but below ArtPlayer's controls.
+    const host = player.querySelector('.art-video-player') || player;
     if (layer.parentNode !== host) host.appendChild(layer);
   }
 

@@ -1,6 +1,6 @@
-# FoxCM 3.1.4
+# FoxCM 3.2.1
 
-FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与播放、搜索、点赞、收藏、分享、个人主页，以及带统计、编辑和存储管理能力的后台。上传者可以编辑或删除自己的作品，管理员保留全站管理权限。账号认证统一交给 [Cdifit](https://docs.cdifit.com)（密码登录、两步验证、OAuth），站点本身不保存用户密码。
+FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与播放、搜索、点赞、收藏、分享、弹幕、狐币签到与投币、个人主页，以及带统计、编辑和存储管理能力的后台。上传者可以编辑或删除自己的作品，管理员保留全站管理权限。账号认证统一交给 [Cdifit](https://docs.cdifit.com)（密码登录、两步验证、OAuth），站点本身不保存用户密码。
 
 ## 主要能力
 
@@ -10,7 +10,9 @@ FoxCM 是一个使用 Go + Gin 构建的轻量视频分享站：支持投稿与�
 - **互动与收藏**：登录用户可以点赞视频、收藏或取消收藏；个人主页提供“我的收藏”入口，`/favorites` 集中展示已收藏作品，视频列表支持按收藏数排序。
 - **创作者管理**：上传者可在播放页或个人主页进入编辑页，修改标题、分类和简介，或经确认后删除自己的视频；删除会同步清理视频与封面文件。其他普通用户无权编辑或删除，管理员保留管理权限。
 - **分享**：播放页提供分享弹窗，可复制视频链接、复制标题和链接、调用系统分享，或打开 QQ、微博分享页。
-- **后台管理**：概览统计；用户搜索、角色调整、受保护的删除；视频搜索、分类/标题/简介编辑、存储位置展示与删除；评论列表与删除；站点标题；WebDAV 配置、公开下载前缀与连接测试。
+- **弹幕**：登录用户可在播放页实时发送彩色弹幕（滚动或顶部停留），可切换显示、查看弹幕列表并删除自己发送的弹幕；视频上传者与管理员可删除该视频下的任意弹幕。弹幕随视频按时间轴展示，并适配 ArtPlayer 网页全屏。
+- **狐币**：每位用户拥有狐币余额，每日签到领取随机奖励并记录连续签到；观看者可为他人视频投币，每个视频限投一次，费用由后台配置并计入创作者余额；后台支持金币配置与流水的查看、搜索和筛选。
+- **后台管理**：概览统计；用户搜索、角色调整、狐币调整、受保护的删除；视频搜索、分类/标题/简介编辑、存储位置展示与删除；评论列表与删除；站点标题；WebDAV 配置、公开下载前缀与连接测试；金币发放配置与余额流水。
 - **统一前端**：`static/css/app.css` 提供统一的平面化样式、亮/暗色主题与组件样式；移动端使用 2 列视频网格与后台卡片式数据列表；`static/js/app.js` 负责交互；页面模板不写内联脚本或样式。
 - **配置文件**：程序自动读取 `config.env`，支持环境变量覆盖，也可通过 `FOXCM_CONFIG` 指定任意路径。
 - **安全**：服务端内存会话、Signed Cookie、会话登录后轮换、CSRF 校验、登录/2FA 限流、管理员权限校验、上传大小与类型检查、CSP 等安全响应头。
@@ -26,7 +28,7 @@ go test ./...
 go run ./cmd/foxcm
 ```
 
-程序会自动读取当前目录下的 `config.env`，默认监听 `http://localhost:6544`，数据保存在 `./data`，上传文件回退保存在 `./static/uploads`。静态资源与模板随仓库和发行包提供，无需额外构建前端。源码目录中若不存在 `./templates`，页面会改用编译进程序的内嵌模板；发行包仍会把模板放到根目录 `templates/`，便于部署后直接修改。
+程序会自动读取当前目录下的 `config.env`，默认监听 `http://localhost:6544`，结构化数据保存在 `./data/foxcm.db`（SQLite），上传文件回退保存在 `./static/uploads`。静态资源与模板随仓库和发行包提供，无需额外构建前端。源码目录中若不存在 `./templates`，页面会改用编译进程序的内嵌模板；发行包仍会把模板放到根目录 `templates/`，便于部署后直接修改。
 
 > 环境变量优先级高于 `config.env`，例如 PowerShell 中可临时覆盖：`$env:FOXCM_ADDR='127.0.0.1:6544'; go run ./cmd/foxcm`。配置项名称和说明见仓库中的 [`config.env`](./config.env)。
 
@@ -40,7 +42,7 @@ go run ./cmd/foxcm
 | --- | --- | --- |
 | `FOXCM_CONFIG` | 自动查找 | 显式指定配置文件路径；找不到时启动失败 |
 | `FOXCM_ADDR` | `:6544` | 监听地址 |
-| `FOXCM_DATA_DIR` | `./data` | JSON 数据目录 |
+| `FOXCM_DATA_DIR` | `./data` | 数据目录（SQLite 数据库 `foxcm.db`） |
 | `FOXCM_STATIC_DIR` | `./static` | 静态资源与本地上传目录 |
 | `FOXCM_TEMPLATE_DIR` | `./templates` | HTML 模板目录 |
 | `FOXCM_SESSION_SECRET` | 每次启动随机 | Cookie 签名密钥；固定值可让会话在重启后仍有效 |
@@ -55,11 +57,13 @@ go run ./cmd/foxcm
 
 Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2FA `POST /api/v4/session/token/2fa`，退出 `DELETE /api/v4/session/token`，用户信息 `POST /api/v4/session/oauth/userinfo`，OAuth 授权 `GET /session/authorize`、换取令牌 `POST /api/v4/session/oauth/token`。头像直接使用 `GET /api/v4/user/avatar/{user_id}` 返回的图片，由浏览器向 Cdifit 发起请求；头像 URL 由账号标识生成，旧数据中保存的头像地址会在展示时被该直连接口替换。图形验证码（错误码 40026）当前不支持，遇到时请使用 OAuth 登录。
 
-### 数据文件
+### 数据存储与升级
 
-`FOXCM_DATA_DIR` 下使用 JSON 文件：`users.json`（旧版 `user.json` 兼容读取）、`videos.json`、`comments.json`、`system.json`。写入使用临时文件 + 原子替换。`system.json` 保存站点标题和统一 WebDAV 配置；WebDAV 密码仅由后台读取，不会通过管理接口返回。发布前请自行备份该目录。
+`FOXCM_DATA_DIR` 下使用单个 SQLite 数据库 `foxcm.db`（WAL 模式），保存用户、视频、评论、站点与 WebDAV 配置、弹幕、金币流水等结构化数据；站点标题和统一 WebDAV 配置也在该数据库中，WebDAV 密码仅由后台读取，不会通过管理接口返回。媒体文件仍存放在 WebDAV 或 `static/uploads`，不在数据库中。
 
-`users.json` 中的 `id` 保存 Cdifit 返回的账号唯一标识（FoxCM 沿用 `cdifit_id` 这一称呼；官方接口字段为 `data.user.id` 与 `sub`），用户名只用于展示。首次启动 3.1.x 读取旧数据时会自动迁移：旧数字用户 ID 与视频、评论、点赞中的引用会先重写为规范身份，再保存新格式；迁移是幂等的，不会删除视频、评论或点赞记录。尚未绑定 `cdifit_id` 的旧账号会获得临时内部身份，并在下次通过同一邮箱登录时自动合并到真实 `cdifit_id`。升级前仍建议先完整备份 `FOXCM_DATA_DIR`。旧版 `/user/<用户名>` 链接会以 301 跳转到 `/user/<cdifit_id>`。
+从 3.1.x 升级时首次启动会自动导入旧 JSON 数据（`users.json` / `user.json`、`videos.json`、`comments.json`、`system.json`）：程序会先规范化用户身份，再把完整快照写入 SQLite；**旧 JSON 文件会保留在数据目录中作为回退备份，不会被删除**。迁移是幂等的，已有数据库不会重复导入。旧版 `/user/<用户名>` 链接会以 301 跳转到 `/user/<cdifit_id>`。
+
+升级或迁移前请停止 FoxCM 并完整备份 `FOXCM_DATA_DIR`（包括 `foxcm.db` 及运行期间可能存在的 `foxcm.db-wal`、`foxcm.db-shm`，以及旧 JSON 文件）。不要只备份主数据库文件而遗漏 WAL。若需回退到旧版本，请恢复数据库与 JSON 备份后再启动旧程序。
 
 ## WebDAV 存储
 
@@ -79,17 +83,18 @@ Cdifit 接口依据官方文档实现：密码 `POST /api/v4/session/token`，2F
 
 1. 将视频/封面先落到临时文件并完成扩展名、内容类型与大小校验；未提供封面且系统有 FFmpeg 时自动提取 JPEG 封面并校验；
 2. 流式 `PUT` 到 `<根目录>/videos/<文件名>` 与 `<根目录>/covers/<文件名>`，不把完整视频读入内存；
-3. 将元数据写入 `videos.json`，并在记录中保存各自的存储类型与最终远端 URL；
+3. 将元数据写入 SQLite，并在记录中保存各自的存储类型与最终远端 URL；
 4. 任一步失败时清理已上传的对象/临时文件，不留下半条记录。
 
 读取 `/media/videos/:filename`、`/media/covers/:filename` 时，WebDAV 媒体由服务端代理并透传 `Range`、`If-Range`、`If-None-Match`、`If-Modified-Since`；代理支持 WebDAV 常见的 301/302/303/307/308 重定向与长时读取，不会把下载请求误当成普通短请求。删除视频或（勾选后）删除用户时，会按记录的存储类型清理视频和封面。修改 WebDAV 地址、公开下载前缀或根目录不会迁移旧对象；请在确认旧对象可访问前保留旧配置，或先完成数据迁移。
 
 ## 后台入口
 
-- `/admin`：仅管理员可访问。支持用户、视频、评论、站点设置和 WebDAV 配置管理，所有写操作需携带当前会话的 CSRF Token（前端脚本自动附带 `X-CSRF-Token`）。
+- `/admin`：仅管理员可访问。支持用户、视频、评论、站点设置、WebDAV 配置与金币管理，所有写操作需携带当前会话的 CSRF Token（前端脚本自动附带 `X-CSRF-Token`）。
 - 用户删除：仍有内容时必须显式选择“同时删除其视频”，不能删除自己，且至少保留一名管理员。
 - 视频管理：可编辑标题、简介和分类；可查看存储方式与大小；删除时同步清理媒体文件。
 - 评论管理：可按关键词或视频文件名筛选并删除违规评论。
+- 金币管理：可配置每日签到奖励区间与单次投币费用，按用户调整狐币余额并填写原因，查询全部金币流水并按类型筛选。
 
 ## 目录结构
 
@@ -99,17 +104,20 @@ FoxCM/
 ├── internal/foxcm/app.go                # 应用装配、路由与中间件
 ├── internal/foxcm/config.go             # 配置文件与环境变量解析
 ├── internal/foxcm/auth.go               # Cdifit 与会话
-├── internal/foxcm/store.go / models.go  # JSON 数据、业务操作与数据结构
+├── internal/foxcm/store.go / sqlite.go  # SQLite 存储、旧 JSON 迁移与业务操作
+├── internal/foxcm/models.go             # 数据结构与配置模型
 ├── internal/foxcm/handlers_*.go         # 页面、认证、媒体、互动、创作者管理与后台
 ├── internal/foxcm/uploads.go / ffmpeg.go # 分阶段上传与封面生成
 ├── internal/foxcm/coins.go              # 金币、签到与投币业务
+├── internal/foxcm/danmaku.go            # 弹幕模型与安全校验
 ├── internal/foxcm/templates/            # 内嵌页面模板（发行时复制到包根目录 templates/）
 ├── config.env / VERSION                 # 默认配置与发行版本
 ├── static/css/app.css, static/js/app.js # 统一前端样式与交互
+├── static/js/player.js, danmaku.js      # ArtPlayer 与弹幕交互
 ├── static/uploads/{videos,covers}
 ├── tools/release/main.go                # 跨平台发行打包工具
 ├── build-release.ps1 / build-release.sh # 发行构建入口
-├── internal/foxcm/*_test.go             # 集成、交互、社交、金币、登录与配置测试
+├── internal/foxcm/*_test.go             # 集成、交互、社交、金币、弹幕、登录与配置测试
 └── data/                                # 运行数据（按需创建）
 ```
 
@@ -120,8 +128,10 @@ FoxCM/
 - 认证：`POST /login`、`POST /login/2fa`、`POST /logout`、`GET /auth/oauth/start`、`GET /auth/oauth/callback`（`/register` 仅跳转到登录页）。
 - 分阶段上传：`POST /api/uploads`（创建上传任务并保存可选封面；无 FFmpeg 时封面必填）、`POST /api/uploads/:id/video`（上传视频文件并在需要时用 FFmpeg 生成封面）、`POST /upload`（发布作品）、`DELETE /api/uploads/:id`（取消并清理临时目录）。
 - 媒体：`GET/HEAD /media/videos/:filename`、`GET/HEAD /media/covers/:filename`、`GET/HEAD /media/avatars/:filename`（头像上传已停用，该路由仅兼容旧版本地头像）。
-- 互动 API：`POST /api/videos/:filename/play`、`/like`、`/favorite`、`/comments`、`DELETE /api/videos/:filename/comments/:id`、`POST /api/videos/:filename/comments/:id/like`。
-- 后台 API：`/api/admin/overview|users|videos|comments|settings|webdav/test` 及其写操作子路由。
+- 互动 API：`POST /api/videos/:filename/play`、`/like`、`/favorite`、`/tip`、`/comments`、`DELETE /api/videos/:filename/comments/:id`、`POST /api/videos/:filename/comments/:id/like`。
+- 弹幕 API：`GET/POST /api/videos/:filename/danmaku`、`DELETE /api/videos/:filename/danmaku/:id`；发送和删除需要登录，发送时前端自动附带 CSRF Token。
+- 狐币 API：`GET /api/coins/me`、`POST /api/coins/checkin`、`POST /api/videos/:filename/tip`。
+- 后台 API：`/api/admin/overview|users|videos|comments|settings|webdav/test|coins/transactions`，以及 `/api/admin/users/:id/coins`、`/api/admin/coins/settings` 等写操作。
 
 ## 开发与验证
 
@@ -131,11 +141,11 @@ go vet ./...
 go run ./cmd/foxcm -version
 ```
 
-测试覆盖配置文件解析与优先级、密码登录与 2FA、OAuth PKCE、Cdifit 瞬时连接中断重试、权限与 CSRF、统一 WebDAV 上传/读取 Range/删除、本地回退、分阶段上传进度与取消、FFmpeg PATH 检测与自动/必填封面流程、UUID 文件命名、公开视频 ID、播放器直链回退、收藏与点赞持久化、上传者编辑/删除权限及分享元数据，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。
+测试覆盖配置文件解析与优先级、密码登录与 2FA、OAuth PKCE、Cdifit 瞬时连接中断重试、权限与 CSRF、SQLite 持久化与旧 JSON 迁移、统一 WebDAV 上传/读取 Range/删除、本地回退、分阶段上传进度与取消、FFmpeg PATH 检测与自动/必填封面流程、UUID 文件命名、公开视频 ID、播放器直链回退、收藏与点赞持久化、上传者编辑/删除权限及分享元数据、金币签到/投币与余额一致性、弹幕权限/校验/持久化，以及后台管理操作。仓库内置的 `data/` 只是占位种子，正式部署请使用独立的 `FOXCM_DATA_DIR`。
 
 ## 版本与发行包
 
-当前版本为 **3.1.4**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。
+当前版本为 **3.2.1**，版本号统一维护在 [`VERSION`](./VERSION)，并写入二进制（`-version` 可查看）、页脚和启动日志。
 
 生成包含配置文件和运行资源的发行包：
 
@@ -143,23 +153,23 @@ go run ./cmd/foxcm -version
 # Windows PowerShell
 .\build-release.ps1
 # 或手动指定版本
-.\build-release.ps1 -Version 3.1.4
+.\build-release.ps1 -Version 3.2.1
 ```
 
 ```sh
 # Linux / macOS
 sh ./build-release.sh
 # 或手动指定版本
-sh ./build-release.sh 3.1.4
+sh ./build-release.sh 3.2.1
 ```
 
 构建脚本会交叉编译以下平台，输出到 `build/release/`：
 
 | 平台 | 架构 | 产物 |
 | --- | --- | --- |
-| Windows | amd64（64 位） | `foxcm-3.1.4-windows-amd64.zip` |
-| Linux | amd64（x86_64） | `foxcm-3.1.4-linux-amd64.tar.gz` |
-| Linux | arm64（aarch64） | `foxcm-3.1.4-linux-arm64.tar.gz` |
+| Windows | amd64（64 位） | `foxcm-3.2.1-windows-amd64.zip` |
+| Linux | amd64（x86_64） | `foxcm-3.2.1-linux-amd64.tar.gz` |
+| Linux | arm64（aarch64） | `foxcm-3.2.1-linux-arm64.tar.gz` |
 
 每个压缩包都包含可执行文件、**`config.env`**、`static/`（不含本地上传数据）、`templates/`、`VERSION`、`README.md` 与 `LICENSE`。同时生成 `SHA256SUMS.txt` 便于校验。解压后进入发行目录，按需编辑 `config.env` 再启动：
 
@@ -178,7 +188,7 @@ sh ./build-release.sh 3.1.4
 - 发行包已包含可执行文件、`config.env`、`static/` 和 `templates/`；请直接编辑发行目录中的 `config.env`，不要把本地上传目录或运行数据打回发行包。
 - 反代后请设置 `FOXCM_COOKIE_SECURE=true` 与固定的 `FOXCM_SESSION_SECRET`，并把 `CDIFIT_REDIRECT_URI` 设为外部可访问的 HTTPS 地址。
 - 上传大小限制：视频 500 MiB、封面 10 MiB；用户头像直接使用 Cdifit 头像地址，不占用本站上传体积。安装 FFmpeg 并加入 `PATH` 后，未选择封面的上传会自动截取视频首帧；否则上传页和接口会强制要求封面。Nginx 的 `client_max_body_size` 需不低于上传限制，并为 `/media/` 关闭代理缓冲以改善视频拖动体验。
-- WebDAV 凭据以明文保存在 `system.json` 中（接口不返回），请限制 `data/` 目录权限并做好备份。
+- WebDAV 凭据保存在 SQLite 数据库 `foxcm.db` 中（接口不返回），请限制 `data/` 目录权限并做好备份。
 
 ## 许可
 
