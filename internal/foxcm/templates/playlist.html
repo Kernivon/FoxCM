@@ -1,0 +1,49 @@
+{{define "content"}}
+<section class="page-section container playlist-detail-page">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">PLAYLIST</span>
+      <h1>{{.Playlist.Name}}</h1>
+      {{if .Playlist.Description}}<p>{{.Playlist.Description}}</p>{{end}}
+      <p class="playlist-meta">
+        <span>{{.Playlist.Username}}</span> ·
+        <span>{{.Playlist.VideoCount}} 个视频</span> ·
+        <span class="badge{{if .Playlist.IsPublic}} badge-public{{end}}">{{if .Playlist.IsPublic}}公开{{else}}仅自己可见{{end}}</span>
+      </p>
+    </div>
+    {{if .IsOwner}}
+      <div class="heading-actions">
+        <button type="button" class="btn btn-ghost btn-sm js-delete-playlist" data-playlist-id="{{.Playlist.ID}}" data-csrf="{{.CSRF}}">删除列表</button>
+      </div>
+    {{end}}
+  </div>
+
+  {{if .Videos}}
+    <ol class="playlist-video-list" data-playlist-id="{{.Playlist.ID}}">
+      {{range .Videos}}
+        <li class="playlist-video-row" data-video="{{.VideoFilename}}">
+          <a class="playlist-video-link" href="{{.PlayURL}}">
+            <img class="playlist-video-thumb" src="{{.CoverURLPath}}" alt="{{.Title}} 的封面" loading="lazy">
+            <span class="playlist-video-info">
+              <strong>{{.Title}}</strong>
+              <span>{{.Uploader}} · {{formatCount .PlayCount}} 次播放</span>
+            </span>
+          </a>
+          {{if $.IsOwner}}
+            <button type="button" class="btn btn-ghost btn-xs js-playlist-remove" data-playlist-id="{{$.Playlist.ID}}" data-video="{{.VideoFilename}}" data-csrf="{{$.CSRF}}">移出</button>
+          {{end}}
+        </li>
+      {{end}}
+    </ol>
+  {{else}}
+    <div class="empty-state">
+      <span class="empty-star" aria-hidden="true">☆</span>
+      <h3>列表还是空的</h3>
+      <p>在播放页点击“加入播放列表”，把视频收进这里。</p>
+      <div class="empty-actions">
+        <a href="/" class="btn btn-primary">去发现视频</a>
+      </div>
+    </div>
+  {{end}}
+</section>
+{{end}}
