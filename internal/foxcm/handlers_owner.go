@@ -144,7 +144,7 @@ func (a *App) handleVideoEditSubmit(c *gin.Context) {
 		a.renderVideoEdit(c, http.StatusBadRequest, video, "描述不能超过 5000 个字符", title, description, category)
 		return
 	}
-	if !isAllowedCategory(category) {
+	if category != video.Category && !isAllowedCategory(category) {
 		if ownerJSONError(c, http.StatusBadRequest, "视频分类无效") {
 			return
 		}

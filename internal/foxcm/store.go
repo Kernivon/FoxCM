@@ -964,12 +964,16 @@ func (s *Store) AddVideo(v Video) error {
 func (s *Store) UpdateVideo(filename, title, description, category string) (Video, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !isAllowedCategory(category) {
-		return Video{}, errInvalidCategory
-	}
 	idx := s.videoIndexLocked(filename)
 	if idx < 0 {
 		return Video{}, errNotFound
+	}
+	// Legacy videos may already carry a category that is no longer offered for
+	// new uploads (for example "动画" from older installations / seed data).
+	// Keeping that category unchanged must stay possible, while switching to
+	// an unknown category is still rejected.
+	if category != s.videos[idx].Category && !isAllowedCategory(category) {
+		return Video{}, errInvalidCategory
 	}
 	s.videos[idx].Title = title
 	s.videos[idx].Description = description

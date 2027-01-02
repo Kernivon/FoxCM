@@ -1,7 +1,9 @@
 package foxcm
 
 import (
+	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -96,5 +98,62 @@ func TestFeaturePagesRenderForLoggedInUser(t *testing.T) {
 		if strings.Contains(body, "页面暂时无法显示") {
 			t.Fatalf("GET %s: hit the render failure fallback", tc.path)
 		}
+	}
+}
+
+// TestLegacyCategoryCanBeKeptOnEdit guards against rejecting legacy categories
+// (such as "动画" from older installations) when a creator or admin saves a
+// video without changing its category. Switching to an unknown category must
+// still be rejected.
+func TestLegacyCategoryCanBeKeptOnEdit(t *testing.T) {
+	cdifit := newFakeCdifit(t)
+	site := newTestSite(t, cdifit, nil)
+	client := site.client()
+	if resp := site.login(client, "admin@example.com", "secret"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("login status: %d", resp.StatusCode)
+	}
+	user := findTestUser(t, site, "admin@example.com")
+	video := seedTestVideo(t, site, user, "FCV-LEGACYTEST")
+	site.app.store.mu.Lock()
+	for i := range site.app.store.videos {
+		if site.app.store.videos[i].FCVID == video.FCVID {
+			site.app.store.videos[i].Category = "动画"
+		}
+	}
+	site.app.store.mu.Unlock()
+
+	editPage := "/video/" + video.PublicID() + "/edit"
+	token := site.csrf(client, editPage)
+	form := url.Values{
+		"_csrf":       {token},
+		"title":       {"保留旧分类"},
+		"description": {"旧视频仍可保存"},
+		"category":    {"动画"},
+	}
+	resp, body := site.request(client, http.MethodPost, editPage, strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", map[string]string{"Accept": "application/json"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("owner edit keeping legacy category: status %d body %s", resp.StatusCode, body)
+	}
+	updated, ok := site.app.store.GetVideo(video.FCVID)
+	if !ok || updated.Category != "动画" || updated.Title != "保留旧分类" {
+		t.Fatalf("owner edit not applied: %+v", updated)
+	}
+
+	resp, body = site.adminAPI(client, http.MethodPut, "/api/admin/videos/"+video.PublicID(), map[string]any{
+		"title": "管理员保留旧分类", "description": "后台编辑", "category": "动画",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin edit keeping legacy category: status %d body %s", resp.StatusCode, body)
+	}
+	if updated, _ := site.app.store.GetVideo(video.FCVID); updated.Category != "动画" {
+		t.Fatalf("admin edit changed category: %q", updated.Category)
+	}
+
+	token = site.csrf(client, editPage)
+	form.Set("_csrf", token)
+	form.Set("category", "不存在的分类")
+	resp, body = site.request(client, http.MethodPost, editPage, strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", map[string]string{"Accept": "application/json"})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("owner edit to unknown category: status %d body %s", resp.StatusCode, body)
 	}
 }

@@ -165,10 +165,6 @@ func (a *App) handleAdminUpdateVideo(c *gin.Context) {
 		apiError(c, http.StatusBadRequest, "描述不能超过 5000 个字符")
 		return
 	}
-	if !isAllowedCategory(category) {
-		apiError(c, http.StatusBadRequest, errInvalidCategory.Error())
-		return
-	}
 	video, err := a.store.UpdateVideo(c.Param("filename"), title, description, category)
 	if err != nil {
 		if errors.Is(err, errNotFound) {
