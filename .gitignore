@@ -4,3 +4,6 @@ static/uploads
 build/
 .env
 config.local.env
+/.visual-media/
+/.*.log
+/.*.mjs
